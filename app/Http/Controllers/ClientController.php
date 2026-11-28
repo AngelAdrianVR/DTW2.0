@@ -21,7 +21,7 @@ class ClientController extends Controller
          * APLICANDO el descuento correspondiente a cada una, asegurando que el total sea correcto.
          */
         $totalBilledSubQuery = Quote::from('quotes as q_sub')
-            ->selectRaw('SUM(q_sub.amount * (1 - COALESCE(q_sub.percentage_discount, 0) / 100))')
+            ->selectRaw('SUM(q_sub.amount * (1 - COALESCE(q_sub.percentage_discount, 0) / 100.0))')
             ->whereColumn('q_sub.client_id', 'clients.id')
             ->whereIn('q_sub.status', ['Aceptado', 'Pagado']);
 
@@ -30,8 +30,11 @@ class ClientController extends Controller
             ->selectSub($totalBilledSubQuery, 'total_billed') // Se agrega el total facturado ya calculado
             ->withSum('payments as total_paid', 'amount') // El total pagado no cambia
             // Carga las cotizaciones para el modal de pago. El accesor 'final_amount' estará disponible.
+            // Se incluyen las columnas fiscales (factura, retención, bandera RESICO) porque
+            // sin ellas el accesor calcula el total sin IVA ni retención y el modal muestra
+            // un saldo equivocado.
             ->with(['quotes' => function ($query) {
-                $query->select('id', 'client_id', 'quote_code', 'percentage_discount', 'title', 'amount', 'status', 'origin')
+                $query->select('id', 'client_id', 'quote_code', 'percentage_discount', 'title', 'amount', 'status', 'origin', 'needs_invoice', 'isr_retention', 'aplica_retencion')
                     ->whereIn('status', ['Aceptado', 'Pagado'])
                     ->withSum('payments as total_paid', 'amount');
             }])
@@ -111,7 +114,7 @@ class ClientController extends Controller
          */
         $total_billed = $client->quotes()
             ->whereIn('status', ['Aceptado', 'Pagado'])
-            ->sum(DB::raw('amount * (1 - COALESCE(percentage_discount, 0) / 100)'));
+            ->sum(DB::raw('amount * (1 - COALESCE(percentage_discount, 0) / 100.0)'));
 
         $total_paid = $client->payments()->sum('amount');
 

@@ -3,6 +3,8 @@
 namespace App\Observers;
 
 use App\Models\ActivityLog;
+use App\Models\HostingPayment;
+use App\Models\tpspInventoryMovement;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 
@@ -10,25 +12,44 @@ use Illuminate\Support\Facades\Auth;
  * Guarda en `activity_logs` cada alta, edición y borrado de los modelos
  * sensibles, con el usuario, la IP y el detalle de los campos que cambiaron.
  *
- * Se registra en AppServiceProvider para Client, ClientPayment, Project,
- * Quote, Task y User.
+ * Se registra en AppServiceProvider para clientes, dinero (pagos, cotizaciones),
+ * proyectos y tareas, usuarios, hostings, inventario y contenido público.
  */
 class AuditObserver
 {
     /**
-     * Nunca se guardan credenciales ni datos de sesión en la bitácora.
+     * Campos que se ignoran por completo: nunca aportan nada a la bitácora.
      *
      * @var array<int, string>
      */
-    private const HIDDEN_ATTRIBUTES = [
-        'password',
+    private const IGNORED_ATTRIBUTES = [
         'remember_token',
-        'two_factor_secret',
-        'two_factor_recovery_codes',
         'last_login_at',
         'created_at',
         'updated_at',
+        // Duplicados: la propia fila de la bitácora ya guarda su IP y su
+        // user-agent, así que no se repiten dentro de `changes`.
+        'ip_address',
+        'user_agent',
     ];
+
+    /**
+     * Campos secretos: se registra **que** cambiaron, jamás el valor.
+     *
+     * @var array<int, string>
+     */
+    private const SECRET_ATTRIBUTES = [
+        'password',
+        // Credenciales de hosting (F2-2): el valor va cifrado en la tabla y
+        // aquí sólo queda la constancia de que se rotó.
+        'support_credentials',
+        'support_password',
+        'two_factor_secret',
+        'two_factor_recovery_codes',
+    ];
+
+    /** Texto con el que se sustituye un secreto en el detalle. */
+    private const REDACTED = '••••';
 
     public function created(Model $model): void
     {
@@ -40,7 +61,15 @@ class AuditObserver
         $changes = [];
 
         foreach ($model->getChanges() as $field => $newValue) {
-            if ($this->isHidden($field)) {
+            if ($this->isIgnored($field)) {
+                continue;
+            }
+
+            if ($this->isSecret($field)) {
+                // Saber quién rotó una contraseña y cuándo es justo lo que se
+                // busca en una auditoría; el valor no se guarda nunca.
+                $changes[$field] = ['old' => self::REDACTED, 'new' => self::REDACTED];
+
                 continue;
             }
 
@@ -89,25 +118,57 @@ class AuditObserver
     {
         return array_filter(
             $attributes,
-            fn (string $field) => ! $this->isHidden($field),
+            fn (string $field) => ! $this->isIgnored($field) && ! $this->isSecret($field),
             ARRAY_FILTER_USE_KEY,
         );
     }
 
-    private function isHidden(string $field): bool
+    private function isIgnored(string $field): bool
     {
-        return in_array($field, self::HIDDEN_ATTRIBUTES, true);
+        return in_array($field, self::IGNORED_ATTRIBUTES, true);
+    }
+
+    private function isSecret(string $field): bool
+    {
+        return in_array($field, self::SECRET_ATTRIBUTES, true);
     }
 
     private function describe(Model $model): string
     {
         $label = ActivityLog::labelFor($model::class);
-
-        $name = $model->getAttribute('name')
-            ?? $model->getAttribute('title')
-            ?? $model->getAttribute('quote_code');
+        $name = $this->displayName($model);
 
         return $name ? mb_substr("{$label} «{$name}»", 0, 255) : $label;
+    }
+
+    /**
+     * Nombre legible del registro. No siempre hay `name`: el contenido público
+     * guarda el título en español, el hosting no tiene nombre propio y los
+     * movimientos de inventario se identifican por tipo y cantidad.
+     */
+    private function displayName(Model $model): ?string
+    {
+        if ($model instanceof tpspInventoryMovement) {
+            $type = trim((string) $model->getAttribute('type'));
+
+            return $type === '' ? null : $type.' ×'.(int) $model->getAttribute('quantity');
+        }
+
+        if ($model instanceof HostingPayment) {
+            $amount = $model->getAttribute('amount');
+
+            return $amount === null ? null : '$'.number_format((float) $amount, 2);
+        }
+
+        foreach (['name', 'title', 'quote_code', 'spanish_title', 'service_provider', 'slug'] as $field) {
+            $value = $model->getAttribute($field);
+
+            if (is_string($value) && trim($value) !== '') {
+                return $value;
+            }
+        }
+
+        return null;
     }
 
     private function ipAddress(): ?string

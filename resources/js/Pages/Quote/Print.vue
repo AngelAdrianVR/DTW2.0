@@ -32,7 +32,7 @@ const printQuote = () => {
                     <Button icon="pi pi-arrow-left" severity="secondary" text rounded class="dark:text-zinc-300"/>
                 </Link>
                 
-                <div class="flex gap-1 bg-gray-100 dark:bg-zinc-800 p-1 rounded-lg" v-if="quote.amount_usd">
+                <div class="flex gap-1 bg-gray-100 dark:bg-zinc-800 p-1 rounded-lg" v-if="quote.amount_usd && !(quote.items && quote.items.length)">
                     <button @click="currencyView = 'MXN'" :class="['px-3 py-1 text-xs font-bold rounded-md transition-colors', currencyView === 'MXN' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700']">MXN</button>
                     <button @click="currencyView = 'USD'" :class="['px-3 py-1 text-xs font-bold rounded-md transition-colors', currencyView === 'USD' ? 'bg-white shadow text-blue-600' : 'text-gray-500 hover:text-gray-700']">USD</button>
                 </div>

@@ -31,4 +31,22 @@ return [
     'heartbeat_max_age_minutes' => 15,
     'heartbeat_cache_key' => 'ops:last_run',
 
+    /*
+    |--------------------------------------------------------------------------
+    | Avisos de negocio (F2-3 / F2-4)
+    |--------------------------------------------------------------------------
+    |
+    | Ventanas de los correos diarios. Los dos avisos se mandan al mismo buzón
+    | (`email` arriba) y también se pueden ajustar por comando con `--days`.
+    | El contador de hostings del dashboard usa la misma ventana, para que el
+    | panel y el correo no digan cosas distintas.
+    |
+    */
+
+    // Días hacia adelante que cuentan como "renovación por vencer".
+    'hosting_renewals_days' => 7,
+
+    // Días en estado `Enviado` sin movimiento para considerarla abandonada.
+    'quote_follow_up_days' => 15,
+
 ];

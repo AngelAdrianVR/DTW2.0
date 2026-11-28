@@ -7,12 +7,15 @@ use App\Models\Client;
 use App\Models\ClientPayment;
 use App\Models\Project;
 use App\Models\Quote;
+use App\Models\QuoteResponse;
+use App\Services\QuoteTotalsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
@@ -50,8 +53,11 @@ class QuoteController extends Controller
                 });
             });
 
+        // La base contractual es lo aceptado por el cliente cuando existe;
+        // si no, el monto cotizado. Ordenar por `amount` mentiría en las
+        // cotizaciones donde el cliente aceptó solo algunos servicios.
         $finalAmountSql = '(
-            (quotes.amount * (1 - COALESCE(quotes.percentage_discount, 0) / 100.0))
+            (COALESCE(quotes.accepted_subtotal, quotes.amount) * (1 - COALESCE(quotes.percentage_discount, 0) / 100.0))
             * CASE WHEN quotes.needs_invoice = 1 THEN 1.16 ELSE 1.0 END
             - CASE WHEN quotes.aplica_retencion = 1 THEN COALESCE(quotes.isr_retention, 0) ELSE 0 END
         )';
@@ -99,11 +105,13 @@ class QuoteController extends Controller
     {
         $this->authorize('create', Quote::class);
 
+        $pricingMode = $this->pricingMode($request);
+
         $validated = $request->validate([
             'client_id' => 'required|exists:clients,id',
             'title' => 'required|string|max:255',
-            'description' => 'required|string',
-            'amount' => 'required|numeric|min:0',
+            'description' => 'nullable|string',
+            'amount' => [$pricingMode === 'global' ? 'required' : 'nullable', 'numeric', 'min:0'],
             'amount_usd' => 'nullable|numeric|min:0',
             'valid_until' => 'required|date',
             'payment_type' => 'required|string|max:255',
@@ -115,22 +123,39 @@ class QuoteController extends Controller
             'show_bank_info' => 'required|boolean',
             'show_tax_breakdown' => 'required|boolean',
             'needs_invoice' => 'required|boolean',
+            'items' => 'array|max:60',
+            'items.*.name' => 'required|string|max:255',
+            'items.*.description' => 'nullable|string|max:1000',
+            'items.*.quantity' => 'nullable|numeric|min:0.01|max:9999',
+            'items.*.unit_price' => 'nullable|numeric|min:0',
+            'items.*.is_required' => 'nullable|boolean',
+            'items.*.is_selected' => 'nullable|boolean',
         ]);
 
-        // Calcular retención ISR (RESICO): solo Persona Moral + Factura
+        $items = $validated['items'] ?? [];
+
+        // Una cotización por conceptos sin conceptos sería un documento en $0.
+        if ($pricingMode === 'services' && count($items) === 0) {
+            throw ValidationException::withMessages([
+                'items' => 'Agrega al menos un servicio a la cotización.',
+            ]);
+        }
+
+        // Calcular retención ISR (RESICO): solo Persona Moral + Factura.
+        // El servicio de totales la vuelve a calcular sobre la base final.
         $isrRetention = $this->computeIsrRetention(
-            $validated['amount'],
-            $validated['percentage_discount'] ?? 0,
-            $validated['needs_invoice'],
-            $validated['client_id']
+            (float) ($validated['amount'] ?? 0),
+            (float) ($validated['percentage_discount'] ?? 0),
+            (bool) $validated['needs_invoice'],
+            (int) $validated['client_id']
         );
 
         $quote = Quote::create([
             'client_id' => $validated['client_id'],
             'user_id' => auth()->id(),
             'title' => $validated['title'],
-            'description' => $validated['description'],
-            'amount' => $validated['amount'],
+            'description' => $validated['description'] ?? null,
+            'amount' => $validated['amount'] ?? 0,
             'amount_usd' => $validated['amount_usd'] ?? null,
             'valid_until' => $validated['valid_until'],
             'payment_type' => $validated['payment_type'],
@@ -149,6 +174,8 @@ class QuoteController extends Controller
             'origin' => 'Interno',
         ]);
 
+        $this->saveItems($quote, $pricingMode, $items);
+
         return redirect()->route('quotes.show', $quote->id)->with('flash', [
             'message' => 'Cotización creada con éxito.',
             'type' => 'success',
@@ -159,7 +186,7 @@ class QuoteController extends Controller
     {
         $this->authorize('view', $quote);
 
-        $quote->load('client');
+        $quote->load('client', 'items');
 
         return Inertia::render('Quote/Print', [
             'quote' => $quote,
@@ -170,16 +197,23 @@ class QuoteController extends Controller
     {
         $this->authorize('view', $quote);
 
-        $quote->load('client', 'media', 'payments.media');
+        $quote->load('client.contacts', 'media', 'payments.media', 'items', 'responses.user:id,name');
 
         return Inertia::render('Quote/Show', [
             'quote' => $quote,
+            'whatsappPhone' => $quote->whatsappPhone(),
         ]);
     }
 
     public function edit(Quote $quote)
     {
         $this->authorize('update', $quote);
+
+        if ($quote->status === 'Pagado') {
+            return $this->pagadaNoSeEdita();
+        }
+
+        $quote->load('items');
 
         return Inertia::render('Quote/Edit', [
             'quote' => $quote,
@@ -191,11 +225,19 @@ class QuoteController extends Controller
     {
         $this->authorize('update', $quote);
 
+        // `Pagado` es un estado contable: para corregir el contenido primero se
+        // regresa a Aceptado, así los pagos y el saldo siguen cuadrando.
+        if ($quote->status === 'Pagado') {
+            return $this->pagadaNoSeEdita();
+        }
+
+        $pricingMode = $this->pricingMode($request);
+
         $validated = $request->validate([
             'client_id' => 'required|exists:clients,id',
             'title' => 'required|string|max:255',
-            'description' => 'required|string',
-            'amount' => 'required|numeric|min:0',
+            'description' => 'nullable|string',
+            'amount' => [$pricingMode === 'global' ? 'required' : 'nullable', 'numeric', 'min:0'],
             'amount_usd' => 'nullable|numeric|min:0',
             'valid_until' => 'required|date',
             'payment_type' => 'required|string|max:255',
@@ -207,20 +249,52 @@ class QuoteController extends Controller
             'show_bank_info' => 'required|boolean',
             'show_tax_breakdown' => 'required|boolean',
             'needs_invoice' => 'required|boolean',
+            'items' => 'array|max:60',
+            'items.*.name' => 'required|string|max:255',
+            'items.*.description' => 'nullable|string|max:1000',
+            'items.*.quantity' => 'nullable|numeric|min:0.01|max:9999',
+            'items.*.unit_price' => 'nullable|numeric|min:0',
+            'items.*.is_required' => 'nullable|boolean',
+            'items.*.is_selected' => 'nullable|boolean',
         ]);
 
-        // Calcular retención ISR (RESICO): solo Persona Moral + Factura
+        $items = $validated['items'] ?? [];
+        unset($validated['items'], $validated['pricing_mode']);
+
+        if ($pricingMode === 'services' && count($items) === 0) {
+            throw ValidationException::withMessages([
+                'items' => 'Agrega al menos un servicio a la cotización.',
+            ]);
+        }
+
+        if ($pricingMode === 'global') {
+            $validated['amount'] = (float) ($validated['amount'] ?? 0);
+        } else {
+            // En modo conceptos el monto se calcula de la lista, no del formulario.
+            unset($validated['amount']);
+        }
+
+        // Retención provisional; el servicio de totales la recalcula sobre la
+        // base contractual ya guardada (monto cotizado o total aceptado).
         $validated['isr_retention'] = $this->computeIsrRetention(
-            $validated['amount'],
-            $validated['percentage_discount'] ?? 0,
-            $validated['needs_invoice'],
-            $validated['client_id']
+            (float) ($validated['amount'] ?? $quote->amount),
+            (float) ($validated['percentage_discount'] ?? 0),
+            (bool) $validated['needs_invoice'],
+            (int) $validated['client_id']
         );
 
         $quote->update($validated);
 
+        $this->saveItems($quote, $pricingMode, $items);
+
+        $message = 'Cotización actualizada con éxito.';
+
+        if ($quote->accepted_subtotal !== null) {
+            $message .= ' Total aceptado: $'.number_format((float) $quote->accepted_subtotal, 2).' MXN.';
+        }
+
         return redirect()->route('quotes.show', $quote->id)->with('flash', [
-            'message' => 'Cotización actualizada con éxito.',
+            'message' => $message,
             'type' => 'success',
         ]);
     }
@@ -325,10 +399,28 @@ class QuoteController extends Controller
         }
 
         $quote->status = $validated['status'];
+
+        $totals = app(QuoteTotalsService::class);
+
+        if (in_array($quote->status, ['Aceptado', 'Pagado'], true)) {
+            // Aceptar fija el total aceptado con los conceptos marcados. El
+            // admin puede ajustar esa selección editando la cotización.
+            $totals->applyTotals($quote, $quote->items()->get());
+        } else {
+            // Rechazar o reabrir: se vuelve a cobrar el monto cotizado.
+            $totals->clearAcceptanceTotal($quote);
+        }
+
         $quote->save();
 
+        $message = 'Estado de la cotización actualizado.';
+
+        if ($quote->accepted_subtotal !== null) {
+            $message .= ' Total aceptado: $'.number_format((float) $quote->accepted_subtotal, 2).' MXN.';
+        }
+
         return back()->with('flash', [
-            'message' => 'Estado de la cotización actualizado.',
+            'message' => $message,
             'type' => 'success',
         ]);
     }
@@ -527,22 +619,77 @@ class QuoteController extends Controller
      */
     private function computeIsrRetention(float $amount, float $percentageDiscount, bool $needsInvoice, int $clientId): float
     {
-        if (! $needsInvoice) {
-            return 0.00;
+        return app(QuoteTotalsService::class)
+            ->isrRetentionFor($amount, $percentageDiscount, $needsInvoice, $clientId);
+    }
+
+    /**
+     * Guarda los conceptos según el modo de precio y recalcula los totales.
+     *
+     * En modo `global` la lista de conceptos no define el precio, así que se
+     * descarta: dejar conceptos viejos haría que la vista previa mostrara
+     * servicios que ya no forman parte del monto.
+     */
+    private function saveItems(Quote $quote, string $pricingMode, array $items): void
+    {
+        $totals = app(QuoteTotalsService::class);
+
+        $totals->syncItems($quote, $pricingMode === 'services' ? $items : []);
+        $totals->recalculate($quote);
+    }
+
+    /**
+     * `services` = el precio sale de los conceptos; `global` = monto único.
+     */
+    private function pricingMode(Request $request): string
+    {
+        $mode = $request->input('pricing_mode');
+
+        if (in_array($mode, ['global', 'services'], true)) {
+            return $mode;
         }
 
-        $client = Client::find($clientId);
-        if (! $client || $client->regimen_fiscal !== 'persona_moral') {
-            return 0.00;
-        }
+        // Compatibilidad: los formularios antiguos no mandan pricing_mode.
+        return count((array) $request->input('items', [])) > 0 ? 'services' : 'global';
+    }
 
-        // Subtotal después del descuento
-        $subtotal = $amount;
-        if ($percentageDiscount > 0) {
-            $subtotal = $subtotal - ($subtotal * $percentageDiscount / 100);
-        }
+    /**
+     * Las cotizaciones pagadas no se editan: se regresan a `Aceptado`, se
+     * corrige y se vuelven a marcar. Así el saldo y los pagos siguen cuadrando.
+     */
+    private function pagadaNoSeEdita()
+    {
+        return back()->with('flash', [
+            'message' => 'La cotización está pagada. Regrésala a Aceptado para poder editarla.',
+            'type' => 'error',
+        ]);
+    }
 
-        return round($subtotal * 0.0125, 2);
+    /**
+     * Respuesta del equipo dentro del hilo público de la cotización.
+     */
+    public function storeResponse(Request $request, Quote $quote)
+    {
+        $this->authorize('view', $quote);
+
+        $validated = $request->validate([
+            'body' => 'required|string|max:2000',
+        ]);
+
+        QuoteResponse::create([
+            'quote_id' => $quote->getKey(),
+            'type' => 'comment',
+            'author' => 'team',
+            'user_id' => $request->user()->id,
+            'author_name' => $request->user()->name,
+            'author_email' => $request->user()->email,
+            'body' => trim($validated['body']),
+        ]);
+
+        return back()->with('flash', [
+            'message' => 'Respuesta enviada. El cliente la verá en el link de la cotización.',
+            'type' => 'success',
+        ]);
     }
 
     private function generateQuoteCode()

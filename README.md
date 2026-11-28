@@ -6,6 +6,8 @@ sitio público con eventos, y back-office del contenido web.
 
 - **Stack:** Laravel 12 · Jetstream/Fortify · Inertia + Vue 3 · PrimeVue · Tailwind · MySQL · Sanctum · spatie/laravel-medialibrary
 - **Operación (cron, colas, respaldos, monitoreo, roles, auditoría, CI):** ver [docs/operacion.md](docs/operacion.md)
+- **Plan de automatizaciones por módulo:** ver [docs/plan-f2.md](docs/plan-f2.md)
+
 
 ## Requisitos
 
@@ -33,6 +35,11 @@ vendor/bin/phpunit --configuration=phpunit.mysql.xml   # suite contra MySQL (bas
 vendor/bin/pint                                    # estilo de código
 php artisan db:backup                              # respaldo comprimido de la base
 php artisan ops:health                             # revisa colas, respaldos y scheduler
+php artisan activity:prune --dry-run               # retención de la bitácora (12 meses)
+php artisan hosting:encrypt-credentials --dry-run  # cifra credenciales de hosting en claro
+php artisan hosting:renewals --dry-run             # hostings vencidos y por vencer
+php artisan quotes:follow-up --dry-run             # cotizaciones vencidas o sin seguimiento
+
 php artisan schedule:list                          # tareas programadas
 ```
 
@@ -52,5 +59,8 @@ alta elige el rol. Los cambios sensibles quedan en la bitácora (`/admin/audit`)
 2. Worker de colas supervisado: `php artisan queue:work --tries=3 --timeout=90`
 3. `DTW_OPS_EMAIL` y variables `BACKUP_*` reales en `.env`
 4. Copiar los respaldos fuera del servidor
+5. Correr `php artisan migrate --force` junto con cada despliegue y **guardar
+   `APP_KEY`** fuera del servidor: las credenciales de hosting están cifradas con
+   ella y sin la llave no se pueden leer.
 
 Detalle de cada punto en [docs/operacion.md](docs/operacion.md).

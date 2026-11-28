@@ -15,6 +15,7 @@ use App\Http\Controllers\LanguageController;
 use App\Http\Controllers\LegalController;
 use App\Http\Controllers\PomodoroController;
 use App\Http\Controllers\ProjectController;
+use App\Http\Controllers\PublicQuoteController;
 use App\Http\Controllers\QuoteController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TpspDashboardController;
@@ -100,10 +101,25 @@ Route::put('/quotes/{quote}/status', [QuoteController::class, 'updateStatus'])->
 Route::get('/quotes/{quote}/print', [QuoteController::class, 'print'])->name('quotes.print')->middleware(['auth']);
 Route::post('/quotes/{quote}/invoices', [QuoteController::class, 'storeInvoice'])->name('quotes.invoices.store')->middleware(['auth']);
 Route::delete('/quotes/{quote}/invoices/{media}', [QuoteController::class, 'destroyInvoice'])->name('quotes.invoices.destroy')->middleware(['auth']);
+// Respuesta del equipo en el hilo de la cotización (el cliente la ve en el link).
+Route::post('/quotes/{quote}/respuestas', [QuoteController::class, 'storeResponse'])->name('quotes.responses.store')->middleware('auth');
 // Cotizaciones desde la web (formulario público): se limita la tasa para que un
 // script no llene la bandeja de leads. El cambio de fechas es interno.
 Route::post('/quote-request', [QuoteController::class, 'handleWebRequest'])->middleware('throttle:10,1')->name('quote.web.request');
 Route::put('/quotes/{quote}/dates', [QuoteController::class, 'updateDates'])->middleware('auth')->name('quotes.updateDates');
+
+// Cotización pública (link de WhatsApp) ---------------------------------------------------
+// El `public_token` es la credencial: quien tiene el link ve la cotización y
+// puede aceptar, rechazar o comentar. Se limita la tasa porque son rutas sin
+// sesión; los conceptos aceptados se guardan con su propio candado de estado.
+Route::get('/cotizacion/{quote:public_token}', [PublicQuoteController::class, 'show'])->name('quotes.public.show');
+Route::get('/cotizacion/{quote:public_token}/pdf', [PublicQuoteController::class, 'pdf'])->name('quotes.public.pdf');
+Route::post('/cotizacion/{quote:public_token}/aceptar', [PublicQuoteController::class, 'accept'])
+    ->middleware('throttle:10,1')->name('quotes.public.accept');
+Route::post('/cotizacion/{quote:public_token}/rechazar', [PublicQuoteController::class, 'reject'])
+    ->middleware('throttle:10,1')->name('quotes.public.reject');
+Route::post('/cotizacion/{quote:public_token}/comentarios', [PublicQuoteController::class, 'comment'])
+    ->middleware('throttle:20,1')->name('quotes.public.comment');
 
 // Rutas de Proyectos --------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------------------
@@ -159,7 +175,8 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::get('/visits', [VisitAnalyticsController::class, 'index'])->name('visits.index');
     Route::get('/visits/data', [VisitAnalyticsController::class, 'data'])->name('visits.data');
 
-    // Bitácora: quién creó, cambió o borró clientes, montos y usuarios.
+    // Bitácora: quién creó, cambió o borró clientes, montos, hostings,
+    // inventario, contenido público y usuarios.
     Route::get('/audit', [AuditLogController::class, 'index'])->name('audit.index');
 });
 

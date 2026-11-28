@@ -35,7 +35,7 @@ export default defineConfig({
     server: {
         // dtw2.0.test resuelve a 127.0.0.1 (archivo hosts de Herd): se escucha en
         // esa misma IP para no quedarse sólo en IPv6 (::1).
-        host: '127.0.0.1',
+        // host: '127.0.0.1',
         // strictPort: si 5173 está ocupado (por ejemplo, por un `pnpm dev`
         // anterior que quedó vivo) Vite falla en claro en lugar de saltar a
         // 5174 mientras Laravel sigue apuntando al 5173.

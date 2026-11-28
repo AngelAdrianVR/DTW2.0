@@ -85,7 +85,7 @@ const formatDate = (value) => {
                 <header class="mb-6">
                     <h1 class="text-3xl font-bold text-[#212121] dark:text-zinc-100">Auditoría</h1>
                     <p class="text-gray-400 dark:text-zinc-400 mt-1">
-                        Quién creó, cambió o borró clientes, cotizaciones, pagos, proyectos, tareas y usuarios.
+                        Quién creó, cambió o borró clientes, cotizaciones, pagos, hostings, inventario, eventos, contenido del sitio y usuarios.
                     </p>
                 </header>
 

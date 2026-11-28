@@ -30,7 +30,7 @@ class DashboardController extends Controller
         // Se actualizó la consulta para incluir el IVA en la deuda si la cotización lo requiere
         $totalOwedPerClient = DB::table('quotes')
             ->select('client_id', DB::raw('SUM(
-                (amount * (1 - COALESCE(percentage_discount, 0) / 100)) * (CASE WHEN needs_invoice = 1 THEN 1.16 ELSE 1 END)
+                (COALESCE(accepted_subtotal, amount) * (1 - COALESCE(percentage_discount, 0) / 100.0)) * (CASE WHEN needs_invoice = 1 THEN 1.16 ELSE 1 END)
             ) as total_owed'))
             ->whereIn('status', ['Aceptado', 'Pagado'])
             ->groupBy('client_id');
@@ -76,6 +76,26 @@ class DashboardController extends Controller
                     'amount' => $h->payment_amount,
                 ];
             });
+
+        // --- Hostings: renovaciones que necesitan atención (F2-3) ---
+        // Mismo criterio que `hosting:renewals`: sólo servicios internos y
+        // activos. Un hosting externo no se cobra y uno suspendido ya se decidió.
+        $renewalDays = (int) config('ops.hosting_renewals_days', 7);
+        $renewalScope = fn () => HostingClient::query()
+            ->where('hosting_type', 'Interno')
+            ->where('status', 'Activo')
+            ->whereNotNull('next_payment_date');
+
+        $hostingsOverdue = $renewalScope()
+            ->where('next_payment_date', '<', now()->toDateString())
+            ->count();
+
+        $hostingsDueSoon = $renewalScope()
+            ->whereBetween('next_payment_date', [
+                now()->toDateString(),
+                now()->addDays($renewalDays)->toDateString(),
+            ])
+            ->count();
 
         // --- KPI de Desempeño ---
         $users = User::with('assignedTasks')->get();
@@ -124,7 +144,9 @@ class DashboardController extends Controller
         $totalUtility = 0;
 
         foreach ($acceptedAndPaidQuotes as $quote) {
-            $amount = (float) ($quote->amount ?? 0);
+            // Se factura lo aceptado, no lo cotizado: si el cliente dejó fuera
+            // servicios, la utilidad y el IVA deben reflejar el monto real.
+            $amount = $quote->contractBase();
             $discount = (float) ($quote->percentage_discount ?? 0);
 
             if ($discount > 0) {
@@ -151,7 +173,7 @@ class DashboardController extends Controller
             ->select(
                 'clients.name',
                 DB::raw('SUM(
-                    (quotes.amount * (1 - COALESCE(quotes.percentage_discount, 0) / 100)) * (CASE WHEN quotes.needs_invoice = 1 THEN 1.16 ELSE 1 END)
+                    (COALESCE(quotes.accepted_subtotal, quotes.amount) * (1 - COALESCE(quotes.percentage_discount, 0) / 100.0)) * (CASE WHEN quotes.needs_invoice = 1 THEN 1.16 ELSE 1 END)
                 ) as total')
             )
             ->groupBy('clients.name')
@@ -228,6 +250,11 @@ class DashboardController extends Controller
                     'total' => $hostingsCount,
                     'upcoming' => $upcomingHostings,
                     'current_month_name' => Carbon::now()->locale('es')->monthName,
+                    'renewals' => [
+                        'overdue' => $hostingsOverdue,
+                        'due_soon' => $hostingsDueSoon,
+                        'days' => $renewalDays,
+                    ],
                 ],
                 'performance' => $performanceData,
                 'financials' => [

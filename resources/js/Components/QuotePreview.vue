@@ -1,49 +1,90 @@
 <script setup>
 import { computed } from 'vue';
+import {
+    finalAmountFor,
+    formatCurrency as formatMoney,
+    hasItemPricing,
+    isIncluded,
+    isrRetentionFor,
+    itemSubtotal,
+    itemsTotal,
+    round2,
+    subtotalFor,
+    toNumber,
+} from '@/utils/quoteMoney';
 
 const props = defineProps({
     data: { type: Object, required: true }, // Recibe tanto el form como la quote
     client: { type: Object, default: () => ({}) },
     quoteId: { type: [String, Number], default: 'XXXX' },
     createdAt: { type: [String, Date], required: true },
-    currency: { type: String, default: 'MXN' }
+    currency: { type: String, default: 'MXN' },
+    // null = se deduce de data.accepted_at
+    accepted: { type: Boolean, default: null },
 });
 
-// --- VARIABLES CALCULADAS ---
-const activeAmount = computed(() => {
-    if (props.currency === 'USD' && props.data.amount_usd) {
-        return parseFloat(props.data.amount_usd) || 0;
+// --- CONCEPTOS ---
+// En el formulario puede haber un renglón vacío; la vista previa no lo pinta.
+const items = computed(() =>
+    (Array.isArray(props.data.items) ? props.data.items : []).filter(
+        (item) => String(item?.name ?? '').trim() !== '',
+    ),
+);
+const usesItems = computed(() => hasItemPricing(items.value));
+const isAccepted = computed(() =>
+    props.accepted === null ? Boolean(props.data.accepted_at) : props.accepted,
+);
+
+/**
+ * Base del documento: lo aceptado si el cliente ya decidió, si no todo lo
+ * cotizado. Es la misma regla que usa el servidor para cobrar.
+ */
+const activeBase = computed(() => {
+    if (usesItems.value) {
+        return isAccepted.value
+            ? itemsTotal(items.value, { onlySelected: true })
+            : itemsTotal(items.value);
     }
-    return parseFloat(props.data.amount) || 0;
+
+    if (props.currency === 'USD' && props.data.amount_usd) {
+        return toNumber(props.data.amount_usd);
+    }
+
+    return toNumber(props.data.amount);
 });
 
-const activeTotalWithDiscount = computed(() => {
-    const amount = activeAmount.value;
-    const discount = parseFloat(props.data.percentage_discount) || 0;
-    if (discount <= 0 || discount > 100) return amount;
-    return amount - (amount * discount / 100);
-});
+const quotedTotal = computed(() => (usesItems.value ? itemsTotal(items.value) : toNumber(props.data.amount)));
+const excludedTotal = computed(() => (isAccepted.value ? round2(quotedTotal.value - activeBase.value) : 0));
+
+// --- IMPUESTOS ---
+const discount = computed(() => toNumber(props.data.percentage_discount));
+const activeSubtotal = computed(() => subtotalFor(activeBase.value, discount.value));
 
 // ISR Retention (RESICO): 1.25% on subtotal, only for Persona Moral + needs_invoice
 const isrRetention = computed(() => {
     if (!props.data.needs_invoice) return 0;
     if (!props.client || props.client.regimen_fiscal !== 'persona_moral') return 0;
-    return Math.round(activeTotalWithDiscount.value * 0.0125 * 100) / 100;
+
+    return isrRetentionFor(activeBase.value, discount.value);
 });
 
 const ivaAmount = computed(() => {
     if (!props.data.needs_invoice) return 0;
-    return Math.round(activeTotalWithDiscount.value * 0.16 * 100) / 100;
+
+    return round2(activeSubtotal.value * 0.16);
 });
 
-const grandTotal = computed(() => {
-    let total = activeTotalWithDiscount.value;
-    if (props.data.needs_invoice) {
-        total = total + ivaAmount.value;
-    }
-    total = total - isrRetention.value;
-    return total;
-});
+const grandTotal = computed(() =>
+    finalAmountFor({
+        base: activeBase.value,
+        discount: discount.value,
+        needsInvoice: Boolean(props.data.needs_invoice),
+        isrRetention: isrRetention.value,
+        appliesRetention: isrRetention.value > 0,
+    }),
+);
+
+const formatCurrency = (value) => formatMoney(value, props.currency);
 
 const formattedCreatedAt = computed(() => {
     const date = new Date(props.createdAt || Date.now());
@@ -55,12 +96,6 @@ const validUntilFormatted = computed(() => {
     const date = new Date(props.data.valid_until);
     return isNaN(date) ? '---' : date.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' });
 });
-
-const formatCurrency = (value) => {
-    if (value === null || isNaN(value)) value = 0;
-    const locale = props.currency === 'USD' ? 'en-US' : 'es-MX';
-    return new Intl.NumberFormat(locale, { style: 'currency', currency: props.currency }).format(value);
-};
 
 // Sanitizador ULTRA REFORZADO para evitar palabras cortadas y forzar texto a la izquierda
 const cleanDescription = computed(() => {
@@ -92,15 +127,15 @@ const cleanDescription = computed(() => {
         <!-- Detalle de Lujo (Marca de agua sutil en la esquina) -->
         <div class="absolute top-2 right-0 w-full h-20 bg-[#6c5b7b] opacity-[0.08] rounded-[0px] pointer-events-none"></div>
 
-        <div class="px-6 py-3 relative z-10">
+        <div class="px-3 py-3 relative z-10 sm:px-6">
             <!-- Header -->
-            <header class="flex justify-between items-end mb-2 pb-4 border-b border-gray-100">
+            <header class="flex flex-wrap justify-between items-end gap-3 mb-2 pb-4 border-b border-gray-100">
                 <div>
-                    <img src="/images/black_logo.png" alt="DTW Logo" class="h-[68px] object-contain" />
+                    <img src="/images/black_logo.png" alt="DTW Logo" class="h-[52px] sm:h-[68px] object-contain" />
                 </div>
                 <div class="text-right">
-                    <h1 class="text-2xl font-black tracking-tight uppercase text-[#1a1a1a] mb-0.5">Cotización</h1>
-                    <div class="flex items-center justify-end gap-3 text-[10px] text-gray-500 font-medium">
+                    <h1 class="text-xl sm:text-2xl font-black tracking-tight uppercase text-[#1a1a1a] mb-0.5">Cotización</h1>
+                    <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[10px] text-gray-500 font-medium">
                         <span class="text-[#6c5b7b] font-bold bg-[#6c5b7b]/10 px-2 py-0.5 rounded border border-[#6c5b7b]/20">COT-{{ String(quoteId).padStart(4, '0') }}</span>
                         <span>Emisión: <span class="font-bold text-gray-700">{{ formattedCreatedAt }}</span></span>
                         <span>Vence: <span class="font-bold text-gray-700">{{ validUntilFormatted }}</span></span>
@@ -109,7 +144,7 @@ const cleanDescription = computed(() => {
             </header>
 
             <!-- Datos del Cliente y Proyecto -->
-            <section class="grid grid-cols-[1fr_1.2fr] gap-6 mb-6 mt-2">
+            <section class="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_1.2fr] sm:gap-6 mb-6 mt-2">
                 <!-- Caja de cliente con diseño premium -->
                 <div class="bg-[#fff] border-l-4 border-[#6c5b7b] p-2 rounded-r-lg">
                     <h3 class="text-[10px] font-bold text-[#6c5b7b] uppercase tracking-widest mb-1.5">Cliente:</h3>
@@ -123,15 +158,57 @@ const cleanDescription = computed(() => {
                 </div>
             </section>
 
-            <!-- Descripción Principal -->
+            <!-- Servicios cotizados / Descripción Principal -->
             <main class="mb-6">
-                <h3 class="text-[10px] font-bold text-gray-800 uppercase tracking-widest mb-2 border-b border-gray-200 pb-1">Descripción de los Servicios</h3>
-                <!-- Se agrega la clase contenido-html para procesar el texto de Quill -->
-                <div class="contenido-html text-gray-800 text-[11px] leading-relaxed" v-html="cleanDescription"></div>
+                <template v-if="items.length">
+                    <h3 class="text-[10px] font-bold text-gray-800 uppercase tracking-widest mb-2 border-b border-gray-200 pb-1">Servicios Cotizados</h3>
+                    <table class="w-full border-collapse text-[10px]">
+                        <thead>
+                            <tr class="bg-gray-50 text-[8px] uppercase tracking-wider text-gray-500">
+                                <th class="px-2 py-1 text-left font-bold">Servicio</th>
+                                <th class="px-1 py-1 text-center font-bold w-8 sm:w-10">Cant.</th>
+                                <th class="px-2 py-1 text-right font-bold w-14 sm:w-20">P. Unitario</th>
+                                <th class="px-2 py-1 text-right font-bold w-16 sm:w-24">Importe</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="(item, index) in items" :key="item.id || index"
+                                class="border-b border-gray-100 align-top"
+                                :class="{ 'opacity-50': isAccepted && !item.is_selected }">
+                                <td class="px-2 py-1.5">
+                                    <p class="font-bold text-[10.5px] text-gray-900">{{ item.name }}</p>
+                                    <p v-if="item.description" class="mt-0.5 text-[9px] leading-snug text-gray-500">{{ item.description }}</p>
+                                    <span v-if="isIncluded(item)"
+                                        class="mt-1 inline-block rounded bg-[#6c5b7b]/10 px-1 text-[8px] font-bold uppercase text-[#6c5b7b]">Incluido</span>
+                                    <span v-else-if="isAccepted && !item.is_selected"
+                                        class="mt-1 inline-block rounded bg-gray-100 px-1 text-[8px] font-bold uppercase text-gray-500">No aceptado</span>
+                                </td>
+                                <td class="px-1 py-1.5 text-center text-gray-600">{{ item.quantity }}</td>
+                                <td class="px-2 py-1.5 text-right text-gray-600">
+                                    {{ isIncluded(item) ? '—' : formatCurrency(item.unit_price) }}
+                                </td>
+                                <td class="px-2 py-1.5 text-right font-semibold text-gray-900">
+                                    {{ isIncluded(item) ? 'Incluido' : formatCurrency(itemSubtotal(item)) }}
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <div v-if="data.description" class="mt-4">
+                        <h3 class="mb-1.5 border-b border-gray-200 pb-1 text-[10px] font-bold uppercase tracking-widest text-gray-800">Alcances y Notas</h3>
+                        <div class="contenido-html text-[11px] leading-relaxed text-gray-800" v-html="cleanDescription"></div>
+                    </div>
+                </template>
+
+                <template v-else>
+                    <h3 class="text-[10px] font-bold text-gray-800 uppercase tracking-widest mb-2 border-b border-gray-200 pb-1">Descripción de los Servicios</h3>
+                    <!-- Se agrega la clase contenido-html para procesar el texto de Quill -->
+                    <div class="contenido-html text-gray-800 text-[11px] leading-relaxed" v-html="cleanDescription"></div>
+                </template>
             </main>
 
             <!-- Metodología y Beneficios -->
-            <section v-if="data.show_process || data.show_benefits" class="grid grid-cols-2 gap-5 mb-6 border-t border-gray-100 pt-4 break-inside-avoid">
+            <section v-if="data.show_process || data.show_benefits" class="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-5 mb-6 border-t border-gray-100 pt-4 break-inside-avoid">
                 <div v-if="data.show_process">
                     <h4 class="text-[10px] font-bold text-[#6c5b7b] uppercase mb-1">Metodología</h4>
                     <p class="text-[10px] text-gray-600 text-left leading-relaxed">
@@ -150,7 +227,7 @@ const cleanDescription = computed(() => {
             </section>
 
             <!-- Pie de página (Condiciones, Datos Bancarios y Totales) -->
-            <footer class="grid grid-cols-[1fr_250px] gap-6 pt-4 border-t-2 border-[#1a1a1a] break-inside-avoid items-start">
+            <footer class="grid grid-cols-1 gap-6 sm:grid-cols-[1fr_250px] sm:gap-6 pt-4 border-t-2 border-[#1a1a1a] break-inside-avoid items-start">
                 
                 <div class="space-y-4">
                     <div>
@@ -177,13 +254,17 @@ const cleanDescription = computed(() => {
                     </div>
 
                     <div class="space-y-1.5">
-                        <div class="flex justify-between text-[11px] text-gray-600">
-                            <span>Subtotal:</span>
-                            <span class="font-medium text-gray-900">{{ formatCurrency(activeAmount) }}</span>
+                        <div v-if="excludedTotal > 0" class="flex justify-between text-[10px] text-gray-500">
+                            <span>Total cotizado:</span>
+                            <span>{{ formatCurrency(quotedTotal) }}</span>
                         </div>
-                        <div v-if="data.percentage_discount > 0" class="flex justify-between text-[11px] text-[#6c5b7b]">
-                            <span>Descuento ({{ data.percentage_discount }}%):</span>
-                            <span>- {{ formatCurrency((activeAmount * data.percentage_discount) / 100) }}</span>
+                        <div class="flex justify-between text-[11px] text-gray-600">
+                            <span>{{ excludedTotal > 0 ? 'Aceptado:' : 'Subtotal:' }}</span>
+                            <span class="font-medium text-gray-900">{{ formatCurrency(activeBase) }}</span>
+                        </div>
+                        <div v-if="discount > 0" class="flex justify-between text-[11px] text-[#6c5b7b]">
+                            <span>Descuento ({{ discount }}%):</span>
+                            <span>- {{ formatCurrency((activeBase * discount) / 100) }}</span>
                         </div>
                         <div v-if="data.show_tax_breakdown && data.needs_invoice" class="flex justify-between text-[11px] text-blue-600">
                             <span>IVA (16%):</span>

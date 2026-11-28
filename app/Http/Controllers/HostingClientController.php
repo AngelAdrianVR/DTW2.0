@@ -12,7 +12,10 @@ class HostingClientController extends Controller
 {
     public function index()
     {
-        $hostingClients = HostingClient::with('client')->latest()->get();
+        // El listado no muestra contraseñas: no hace falta mandarlas al
+        // navegador de cada operador que abre la pantalla (F2-2).
+        $hostingClients = HostingClient::with('client')->latest()->get()
+            ->makeHidden(['support_credentials', 'support_password']);
 
         return Inertia::render('HostingClient/Index', [
             'hostingClients' => $hostingClients,
@@ -70,11 +73,13 @@ class HostingClientController extends Controller
             $validated['hosted_urls'] = array_column($validated['hosted_urls'], 'url');
         }
 
-        // Limpiamos credenciales vacías
+        // Limpiamos credenciales vacías. Se reindexa: sin `array_values` un
+        // renglón vacío al inicio deja las llaves desordenadas y el JSON se
+        // guarda como objeto en vez de lista, así que el front recibe `null`.
         if (isset($validated['support_credentials'])) {
-            $validated['support_credentials'] = array_filter($validated['support_credentials'], function ($cred) {
+            $validated['support_credentials'] = array_values(array_filter($validated['support_credentials'], function ($cred) {
                 return ! empty($cred['user']) || ! empty($cred['password']) || ! empty($cred['notes']);
-            });
+            }));
         }
 
         HostingClient::create($validated);

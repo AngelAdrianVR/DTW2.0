@@ -74,6 +74,13 @@ class ActivityLog extends Model
             Project::class => 'Proyecto',
             Task::class => 'Tarea',
             User::class => 'Usuario',
+            // F2-8: dinero recurrente, inventario y contenido público.
+            HostingClient::class => 'Hosting',
+            HostingPayment::class => 'Pago de hosting',
+            tpspInventoryMovement::class => 'Inventario',
+            Event::class => 'Evento',
+            EventRegistration::class => 'Registro a evento',
+            WebContent::class => 'Contenido web',
             default => class_basename((string) $type),
         };
     }

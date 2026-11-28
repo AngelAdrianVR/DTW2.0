@@ -40,6 +40,27 @@ Schedule::command('queue:prune-failed --hours=336')
     ->weeklyOn(1, '05:00')
     ->description('Limpia jobs fallidos de más de 14 días');
 
+// Retención de la bitácora: 12 meses de cambios sensibles. Ver docs/operacion.md §8.
+Schedule::command('activity:prune --days=365')
+    ->monthlyOn(1, '05:30')
+    ->withoutOverlapping(60)
+    ->description('Poda la bitácora de auditoría (retención 12 meses)');
+
+// --- Avisos de negocio ---------------------------------------------------------
+// Renovaciones de hosting (F2-3) y seguimiento de cotizaciones (F2-4): un solo
+// correo al día por tema, con lo vencido y lo que está por vencer. Ninguno de
+// los dos comandos cambia estados: suspender un hosting o cerrar una propuesta
+// es una decisión de una persona.
+Schedule::command('hosting:renewals')
+    ->dailyAt('08:00')
+    ->withoutOverlapping(30)
+    ->description('Avisa de hostings vencidos y por vencer');
+
+Schedule::command('quotes:follow-up')
+    ->dailyAt('08:10')
+    ->withoutOverlapping(30)
+    ->description('Avisa de cotizaciones vencidas o sin seguimiento');
+
 // Latido del scheduler: `ops:health` lo lee para detectar que el cron dejó de correr.
 Schedule::call(function () {
     Cache::forever(

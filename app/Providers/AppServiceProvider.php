@@ -4,10 +4,16 @@ namespace App\Providers;
 
 use App\Models\Client;
 use App\Models\ClientPayment;
+use App\Models\Event as EventModel;
+use App\Models\EventRegistration;
+use App\Models\HostingClient;
+use App\Models\HostingPayment;
 use App\Models\Project;
 use App\Models\Quote;
 use App\Models\Task;
+use App\Models\tpspInventoryMovement;
 use App\Models\User;
+use App\Models\WebContent;
 use App\Observers\AuditObserver;
 use App\Observers\ClientPaymentObserver;
 use App\Observers\TaskObserver;
@@ -24,12 +30,24 @@ class AppServiceProvider extends ServiceProvider
      * @var array<int, class-string>
      */
     private const AUDITED_MODELS = [
+        // Clientes, dinero y trabajo.
         Client::class,
         ClientPayment::class,
         Project::class,
         Quote::class,
         Task::class,
         User::class,
+        // Dinero recurrente y accesos de hosting (F2-8). El valor de las
+        // credenciales nunca se guarda: ver AuditObserver::SECRET_ATTRIBUTES.
+        HostingClient::class,
+        HostingPayment::class,
+        // Inventario (F2-8): cada entrada, salida o ajuste mueve stock y costo.
+        tpspInventoryMovement::class,
+        // Contenido público (F2-8): lo que ve el visitante y quién se registró.
+        // `EventModel` es el modelo; `Event` es la fachada de eventos de Laravel.
+        EventModel::class,
+        EventRegistration::class,
+        WebContent::class,
     ];
 
     /**
