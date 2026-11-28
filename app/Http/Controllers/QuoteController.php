@@ -1,24 +1,27 @@
 <?php
+
 namespace App\Http\Controllers;
 
 use App\Mail\LeadNotification;
 use App\Models\Client;
-use App\Models\Quote;
-use App\Models\Project;
 use App\Models\ClientPayment;
+use App\Models\Project;
+use App\Models\Quote;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
-use Inertia\Inertia;
 use Illuminate\Validation\Rule;
-use Spatie\MediaLibrary\MediaCollections\Models\Media;        
+use Inertia\Inertia;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 class QuoteController extends Controller
 {
     public function index(Request $request)
     {
+        $this->authorize('viewAny', Quote::class);
+
         $filters = $request->only(['search', 'sortField', 'sortOrder']);
 
         $sortField = $request->input('sortField', 'id');
@@ -26,24 +29,24 @@ class QuoteController extends Controller
         $direction = ($sortOrder == 1 || $sortOrder === 'asc') ? 'asc' : 'desc';
 
         $search = $request->input('search');
-        
+
         $quotes = Quote::query()
             ->select('quotes.*')
             ->with(['client:id,name,tax_id', 'project:id,name,quote_id'])
             ->withSum('payments as total_paid', 'amount')
             ->when($search, function ($query, $search) {
-                $query->where(function($q) use ($search) {
+                $query->where(function ($q) use ($search) {
                     $q->where('quotes.id', 'like', "%{$search}%")
-                    ->orWhere('quotes.status', 'like', "%{$search}%")
-                    ->orWhere('quotes.title', 'like', "%{$search}%")
-                    ->orWhere('quotes.amount', 'like', "%{$search}%")
-                    ->orWhereHas('client', function ($clientQuery) use ($search) {
-                        $clientQuery->where('name', 'like', "%{$search}%");
-                    })
-                    ->orWhere('quotes.client_name', 'like', "%{$search}%")
-                    ->orWhereHas('project', function ($projectQuery) use ($search) {
-                        $projectQuery->where('name', 'like', "%{$search}%");
-                    });
+                        ->orWhere('quotes.status', 'like', "%{$search}%")
+                        ->orWhere('quotes.title', 'like', "%{$search}%")
+                        ->orWhere('quotes.amount', 'like', "%{$search}%")
+                        ->orWhereHas('client', function ($clientQuery) use ($search) {
+                            $clientQuery->where('name', 'like', "%{$search}%");
+                        })
+                        ->orWhere('quotes.client_name', 'like', "%{$search}%")
+                        ->orWhereHas('project', function ($projectQuery) use ($search) {
+                            $projectQuery->where('name', 'like', "%{$search}%");
+                        });
                 });
             });
 
@@ -85,13 +88,17 @@ class QuoteController extends Controller
 
     public function create()
     {
+        $this->authorize('create', Quote::class);
+
         return Inertia::render('Quote/Create', [
-            'clients' => Client::select('id', 'name', 'tax_id', 'address', 'regimen_fiscal')->get()
+            'clients' => Client::select('id', 'name', 'tax_id', 'address', 'regimen_fiscal')->get(),
         ]);
     }
 
     public function store(Request $request)
     {
+        $this->authorize('create', Quote::class);
+
         $validated = $request->validate([
             'client_id' => 'required|exists:clients,id',
             'title' => 'required|string|max:255',
@@ -144,12 +151,14 @@ class QuoteController extends Controller
 
         return redirect()->route('quotes.show', $quote->id)->with('flash', [
             'message' => 'Cotización creada con éxito.',
-            'type' => 'success'
+            'type' => 'success',
         ]);
     }
 
     public function print(Quote $quote)
     {
+        $this->authorize('view', $quote);
+
         $quote->load('client');
 
         return Inertia::render('Quote/Print', [
@@ -159,6 +168,8 @@ class QuoteController extends Controller
 
     public function show(Quote $quote)
     {
+        $this->authorize('view', $quote);
+
         $quote->load('client', 'media', 'payments.media');
 
         return Inertia::render('Quote/Show', [
@@ -168,14 +179,18 @@ class QuoteController extends Controller
 
     public function edit(Quote $quote)
     {
+        $this->authorize('update', $quote);
+
         return Inertia::render('Quote/Edit', [
             'quote' => $quote,
-            'clients' => Client::select('id', 'name', 'tax_id', 'address', 'regimen_fiscal')->get()
+            'clients' => Client::select('id', 'name', 'tax_id', 'address', 'regimen_fiscal')->get(),
         ]);
     }
 
     public function update(Request $request, Quote $quote)
     {
+        $this->authorize('update', $quote);
+
         $validated = $request->validate([
             'client_id' => 'required|exists:clients,id',
             'title' => 'required|string|max:255',
@@ -193,7 +208,7 @@ class QuoteController extends Controller
             'show_tax_breakdown' => 'required|boolean',
             'needs_invoice' => 'required|boolean',
         ]);
-        
+
         // Calcular retención ISR (RESICO): solo Persona Moral + Factura
         $validated['isr_retention'] = $this->computeIsrRetention(
             $validated['amount'],
@@ -201,37 +216,41 @@ class QuoteController extends Controller
             $validated['needs_invoice'],
             $validated['client_id']
         );
-        
+
         $quote->update($validated);
 
         return redirect()->route('quotes.show', $quote->id)->with('flash', [
             'message' => 'Cotización actualizada con éxito.',
-            'type' => 'success'
+            'type' => 'success',
         ]);
     }
 
     public function destroy(Quote $quote)
     {
+        $this->authorize('delete', $quote);
+
         if (in_array($quote->status, ['Aceptado', 'Pagado'])) {
             return back()->with('flash', [
-                'message' => 'No se puede eliminar una cotización aceptada o pagada.', 
-                'type' => 'error'
+                'message' => 'No se puede eliminar una cotización aceptada o pagada.',
+                'type' => 'error',
             ]);
         }
-        
+
         $quote->delete();
 
         return back()->with('flash', [
             'message' => 'Cotización eliminada correctamente.',
-            'type' => 'success'
+            'type' => 'success',
         ]);
     }
 
     public function updateStatus(Request $request, Quote $quote)
     {
+        $this->authorize('update', $quote);
+
         $validated = $request->validate([
             'status' => ['required', Rule::in(['Enviado', 'Aceptado', 'Rechazado', 'Pagado'])],
-            'date'   => ['nullable', 'date'],
+            'date' => ['nullable', 'date'],
         ]);
 
         $canUpdate = false;
@@ -240,34 +259,36 @@ class QuoteController extends Controller
         if ($validated['status'] === 'Pagado' && in_array($quote->status, ['Pendiente', 'Enviado', 'Aceptado'])) {
             $canUpdate = true;
             // Si nos envían la fecha desde Vue (del último pago), la usamos.
-            if (!empty($validated['date'])) {
+            if (! empty($validated['date'])) {
                 $quote->paid_at = $validated['date'];
             } else {
                 // Si no, buscamos el último pago registrado en base de datos.
                 $latestPayment = $quote->payments()->latest('payment_date')->first();
                 $quote->paid_at = $latestPayment ? $latestPayment->payment_date : now();
             }
-            
+
             // Si pasó a pagado directo sin ser aceptado (e.g. Enviado -> Pagado), automáticamente aceptamos también.
-            if (!$quote->accepted_at) {
+            if (! $quote->accepted_at) {
                 $quote->accepted_at = $quote->paid_at;
             }
-        } 
+        }
         // Lógica de transiciones regulares
         else {
             switch ($quote->status) {
                 case 'Pendiente':
                     if ($validated['status'] === 'Enviado') {
                         $canUpdate = true;
-                        if (!$quote->sent_at) $quote->sent_at = now();
+                        if (! $quote->sent_at) {
+                            $quote->sent_at = now();
+                        }
                     }
                     break;
                 case 'Enviado':
                     if (in_array($validated['status'], ['Aceptado', 'Rechazado'])) {
                         $canUpdate = true;
-                        if ($validated['status'] === 'Aceptado' && !$quote->accepted_at) {
+                        if ($validated['status'] === 'Aceptado' && ! $quote->accepted_at) {
                             $quote->accepted_at = now();
-                        } elseif ($validated['status'] === 'Rechazado' && !$quote->rejected_at) {
+                        } elseif ($validated['status'] === 'Rechazado' && ! $quote->rejected_at) {
                             $quote->rejected_at = now();
                         }
                     }
@@ -275,7 +296,7 @@ class QuoteController extends Controller
                 case 'Rechazado':
                     if (in_array($validated['status'], ['Aceptado', 'Enviado'])) {
                         $canUpdate = true;
-                        if ($validated['status'] === 'Aceptado' && !$quote->accepted_at) {
+                        if ($validated['status'] === 'Aceptado' && ! $quote->accepted_at) {
                             $quote->accepted_at = now();
                         }
                     }
@@ -283,7 +304,7 @@ class QuoteController extends Controller
                 case 'Aceptado':
                     if (in_array($validated['status'], ['Enviado', 'Rechazado'])) {
                         $canUpdate = true;
-                        if ($validated['status'] === 'Rechazado' && !$quote->rejected_at) {
+                        if ($validated['status'] === 'Rechazado' && ! $quote->rejected_at) {
                             $quote->rejected_at = now();
                         }
                     }
@@ -296,24 +317,26 @@ class QuoteController extends Controller
             }
         }
 
-        if (!$canUpdate) {
+        if (! $canUpdate) {
             return back()->with('flash', [
-                'message' => 'No se puede cambiar al estado seleccionado.', 
-                'type' => 'error'
+                'message' => 'No se puede cambiar al estado seleccionado.',
+                'type' => 'error',
             ]);
         }
-        
+
         $quote->status = $validated['status'];
         $quote->save();
 
         return back()->with('flash', [
             'message' => 'Estado de la cotización actualizado.',
-            'type' => 'success'
+            'type' => 'success',
         ]);
     }
 
     public function updateDates(Request $request, Quote $quote)
     {
+        $this->authorize('update', $quote);
+
         $validated = $request->validate([
             'field' => ['required', Rule::in(['created_at', 'sent_at', 'accepted_at', 'rejected_at', 'paid_at'])],
             'date' => 'required|date',
@@ -321,13 +344,13 @@ class QuoteController extends Controller
 
         $field = $validated['field'];
         $quote->$field = $validated['date'];
-        
+
         $quote->timestamps = false;
         $quote->save();
 
         return back()->with('flash', [
             'message' => 'Fecha actualizada correctamente.',
-            'type' => 'success'
+            'type' => 'success',
         ]);
     }
 
@@ -361,7 +384,7 @@ class QuoteController extends Controller
         }
 
         $calculator = $this->normalizeCalculatorPayload($request->input('calculator'));
-        $description = trim((string) $request->input('description')) . $this->buildCalculatorSummary($calculator);
+        $description = trim((string) $request->input('description')).$this->buildCalculatorSummary($calculator);
         $industry = (string) $request->input('industry');
 
         try {
@@ -376,7 +399,7 @@ class QuoteController extends Controller
                 'calculator_payload' => $calculator,
                 'locale' => $request->input('locale') ?: app()->getLocale(),
                 'quote_code' => $this->generateQuoteCode(),
-                'title' => $request->input('title') ?: Str::limit('Diagnóstico gratuito · ' . $industry, 250, ''),
+                'title' => $request->input('title') ?: Str::limit('Diagnóstico gratuito · '.$industry, 250, ''),
                 'description' => $description,
                 'amount' => 0.00,
                 'status' => 'Pendiente',
@@ -384,10 +407,11 @@ class QuoteController extends Controller
                 'valid_until' => now()->addDays(30),
             ]);
         } catch (\Exception $e) {
-            Log::error('Error al crear la cotización: ' . $e->getMessage());
+            Log::error('Error al crear la cotización: '.$e->getMessage());
+
             return back()->with('flash', [
                 'message' => 'Hubo un problema al enviar tu solicitud. Por favor, intenta de nuevo más tarde.',
-                'type' => 'error'
+                'type' => 'error',
             ]);
         }
 
@@ -395,7 +419,7 @@ class QuoteController extends Controller
 
         return back()->with('flash', [
             'message' => '¡Tu solicitud ha sido enviada con éxito!',
-            'type' => 'success'
+            'type' => 'success',
         ]);
     }
 
@@ -405,7 +429,7 @@ class QuoteController extends Controller
      */
     private function normalizeCalculatorPayload($calculator): ?array
     {
-        if (!is_array($calculator) || empty($calculator)) {
+        if (! is_array($calculator) || empty($calculator)) {
             return null;
         }
 
@@ -416,7 +440,7 @@ class QuoteController extends Controller
         $inputs = [];
         if (isset($calculator['inputs']) && is_array($calculator['inputs'])) {
             foreach ($calculator['inputs'] as $key => $value) {
-                if (!is_string($key)) {
+                if (! is_string($key)) {
                     continue;
                 }
 
@@ -450,29 +474,29 @@ class QuoteController extends Controller
      */
     private function buildCalculatorSummary(?array $calculator): string
     {
-        if (!$calculator) {
+        if (! $calculator) {
             return '';
         }
 
-        $money = fn ($value) => '$' . number_format((float) $value, 2) . ' MXN';
+        $money = fn ($value) => '$'.number_format((float) $value, 2).' MXN';
 
         $lines = [
             '',
             '',
             '--- Resumen de la calculadora financiera ---',
-            'Escenario: ' . ($calculator['scenario_label'] ?: ($calculator['scenario'] ?: 'No especificado')),
-            'Costo mensual estimado del problema: ' . $money($calculator['monthly_cost']),
-            'Monto recuperable al mes: ' . $money($calculator['recoverable']),
-            'Ahorro potencial anual: ' . $money($calculator['annual_saving']),
-            'Mejora estimada: ' . number_format((float) $calculator['improvement'], 1) . '%',
+            'Escenario: '.($calculator['scenario_label'] ?: ($calculator['scenario'] ?: 'No especificado')),
+            'Costo mensual estimado del problema: '.$money($calculator['monthly_cost']),
+            'Monto recuperable al mes: '.$money($calculator['recoverable']),
+            'Ahorro potencial anual: '.$money($calculator['annual_saving']),
+            'Mejora estimada: '.number_format((float) $calculator['improvement'], 1).'%',
         ];
 
-        if (!empty($calculator['inputs'])) {
+        if (! empty($calculator['inputs'])) {
             $pairs = [];
             foreach ($calculator['inputs'] as $key => $value) {
-                $pairs[] = $key . ': ' . $value;
+                $pairs[] = $key.': '.$value;
             }
-            $lines[] = 'Datos capturados -> ' . implode(' · ', $pairs);
+            $lines[] = 'Datos capturados -> '.implode(' · ', $pairs);
         }
 
         return implode("\n", $lines);
@@ -493,7 +517,7 @@ class QuoteController extends Controller
         try {
             Mail::to($recipient)->send(new LeadNotification($quote));
         } catch (\Throwable $e) {
-            Log::warning('No se pudo enviar la notificación del lead ' . $quote->quote_code . ': ' . $e->getMessage());
+            Log::warning('No se pudo enviar la notificación del lead '.$quote->quote_code.': '.$e->getMessage());
         }
     }
 
@@ -503,12 +527,12 @@ class QuoteController extends Controller
      */
     private function computeIsrRetention(float $amount, float $percentageDiscount, bool $needsInvoice, int $clientId): float
     {
-        if (!$needsInvoice) {
+        if (! $needsInvoice) {
             return 0.00;
         }
 
         $client = Client::find($clientId);
-        if (!$client || $client->regimen_fiscal !== 'persona_moral') {
+        if (! $client || $client->regimen_fiscal !== 'persona_moral') {
             return 0.00;
         }
 
@@ -525,13 +549,15 @@ class QuoteController extends Controller
     {
         $year = date('Y');
         $lastQuote = Quote::whereYear('created_at', $year)->latest('id')->first();
-        $nextNumber = $lastQuote ? (int)substr($lastQuote->quote_code, -4) + 1 : 1;
-        
-        return 'COT-' . $year . '-' . str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
+        $nextNumber = $lastQuote ? (int) substr($lastQuote->quote_code, -4) + 1 : 1;
+
+        return 'COT-'.$year.'-'.str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
     }
 
     public function storeInvoice(Request $request, Quote $quote)
     {
+        $this->authorize('update', $quote);
+
         $request->validate([
             'invoice_file' => 'required|file|mimes:pdf,jpg,jpeg,png,xml|max:5120',
         ]);
@@ -540,25 +566,29 @@ class QuoteController extends Controller
             $quote->addMediaFromRequest('invoice_file')
                 ->toMediaCollection('invoices');
         } catch (\Exception $e) {
-            Log::error('Error al subir archivo de factura: ' . $e->getMessage());
+            Log::error('Error al subir archivo de factura: '.$e->getMessage());
+
             return back()->with('flash', [
                 'message' => 'Hubo un problema al subir el archivo.',
-                'type' => 'error'
+                'type' => 'error',
             ]);
         }
 
         return back()->with('flash', [
             'message' => 'Factura adjuntada con éxito.',
-            'type' => 'success'
+            'type' => 'success',
         ]);
     }
 
     public function destroyInvoice(Quote $quote, Media $media)
     {
+        $this->authorize('update', $quote);
+
         if ($media->model_id !== $quote->id || $media->model_type !== Quote::class) {
             return back()->with('flash', ['message' => 'Acción no autorizada.', 'type' => 'error']);
         }
         $media->delete();
+
         return back()->with('flash', ['message' => 'Archivo eliminado correctamente.', 'type' => 'success']);
     }
 }

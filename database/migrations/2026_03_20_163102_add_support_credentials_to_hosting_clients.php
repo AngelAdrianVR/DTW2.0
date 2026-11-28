@@ -7,23 +7,23 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     public function up()
-{
-    Schema::table('hosting_clients', function (Blueprint $table) {
-        // Agregamos el nuevo campo JSON para soportar múltiples credenciales
-        $table->json('support_credentials')->nullable()->after('service_provider');
-        
-        // Hacemos que la fecha no sea obligatoria a nivel BD
-        $table->date('start_date')->nullable()->change();
+    {
+        Schema::table('hosting_clients', function (Blueprint $table) {
+            // Agregamos el nuevo campo JSON para soportar múltiples credenciales
+            $table->json('support_credentials')->nullable()->after('service_provider');
 
-        // Opcional: Eliminar las viejas (descomenta si no tienes nada importante ahí)
-        // $table->dropColumn(['support_user', 'support_password']);
-    });
-}
+            // Hacemos que la fecha no sea obligatoria a nivel BD
+            $table->date('start_date')->nullable()->change();
 
-public function down()
-{
-    Schema::table('hosting_clients', function (Blueprint $table) {
-        $table->dropColumn('support_credentials');
-    });
-}
+            // Opcional: Eliminar las viejas (descomenta si no tienes nada importante ahí)
+            // $table->dropColumn(['support_user', 'support_password']);
+        });
+    }
+
+    public function down()
+    {
+        Schema::table('hosting_clients', function (Blueprint $table) {
+            $table->dropColumn('support_credentials');
+        });
+    }
 };

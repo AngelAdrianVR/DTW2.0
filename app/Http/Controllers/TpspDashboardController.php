@@ -3,9 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\tpspInventoryMovement;
-use App\Models\tpspProduct;
-use App\Models\tpspProductionOrder; // AÑADIDO: Para calcular faltantes de órdenes
-use App\Models\tpspKitComponent;    // AÑADIDO: Para calcular recetas
+use App\Models\tpspKitComponent;
+use App\Models\tpspProduct; // AÑADIDO: Para calcular faltantes de órdenes
+use App\Models\tpspProductionOrder;    // AÑADIDO: Para calcular recetas
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -35,14 +35,14 @@ class TpspDashboardController extends Controller
         $products = tpspProduct::where('is_public', true) // Filtramos solo los públicos
             ->orderBy('name')
             // Cargar relación de medios
-            ->with('media') 
+            ->with('media')
             // Cargar relación de órdenes de producción, pero SOLO las activas (Se usa para los Kits Terminados)
             ->with(['productionOrders' => function ($query) {
                 $query->whereIn('status', ['En Progreso', 'Pendiente'])
-                      ->select('id', 'product_id', 'quantity_requested', 'quantity_produced', 'status', 'order_number');
+                    ->select('id', 'product_id', 'quantity_requested', 'quantity_produced', 'status', 'order_number');
             }])
             ->get();
-        
+
         // 2. Obtenemos las órdenes de producción pendientes (globales)
         $pendingOrders = tpspProductionOrder::whereNotIn('status', ['Completado', 'Cancelado'])->get();
 
@@ -56,34 +56,34 @@ class TpspDashboardController extends Controller
 
             foreach ($pendingOrders as $order) {
                 $componentsOfKit = $kitComponents->get($order->product_id);
-                
+
                 if ($componentsOfKit) {
                     $component = $componentsOfKit->firstWhere('component_product_id', $product->id);
-                    
+
                     if ($component) {
                         // Cuántos kits faltan por producir de esta orden
                         $missingToProduceKit = $order->quantity_requested - $order->quantity_produced;
-                        
+
                         if ($missingToProduceKit > 0) {
                             // Multiplicamos lo que falta del kit por lo que requiere la receta
                             $qtyNeeded = $missingToProduceKit * $component->quantity_required;
                             $requiredQty += $qtyNeeded;
-                            
+
                             // Guardamos qué orden lo está pidiendo para mostrarlo en Vue
                             $requiringOrders[] = [
                                 'order_number' => $order->order_number,
-                                'missing_qty' => $qtyNeeded
+                                'missing_qty' => $qtyNeeded,
                             ];
                         }
                     }
                 }
             }
-            
+
             // Inyectamos las variables dinámicas al producto al vuelo
             $product->required_quantity = $requiredQty;
             $product->requiring_orders = $requiringOrders;
         }
-        
+
         return Inertia::render('Tpsp/PublicInventory', [
             'products' => $products,
         ]);
@@ -120,7 +120,7 @@ class TpspDashboardController extends Controller
         $salesDataQuery->when($startDate, function ($query) use ($startDate, $endDate) {
             // Usar whereDate es más robusto para comparar solo la parte de la fecha
             $query->whereDate('created_at', '>=', $startDate->toDateString())
-                  ->whereDate('created_at', '<=', $endDate->toDateString());
+                ->whereDate('created_at', '<=', $endDate->toDateString());
         });
 
         $salesData = $salesDataQuery->get();

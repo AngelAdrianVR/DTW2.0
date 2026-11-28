@@ -5,16 +5,17 @@ namespace App\Http\Controllers;
 use App\Models\Client;
 use App\Models\Project;
 use App\Models\Quote;
-use App\Models\TimeLog;
 use App\Models\User;
 use Illuminate\Http\Request;
-use Inertia\Inertia;
 use Illuminate\Validation\Rule;
+use Inertia\Inertia;
 
 class ProjectController extends Controller
 {
     public function index(Request $request)
     {
+        $this->authorize('viewAny', Project::class);
+
         $projects = Project::query()
             // Eager load relationships to avoid N+1 query issues
             ->with(['client', 'members:id,name,profile_photo_path'])
@@ -23,11 +24,11 @@ class ProjectController extends Controller
                 $query->where('status', 'Completada');
             }])
             ->when($request->input('search'), function ($query, $search) {
-                $query->where(function($q) use ($search) {
+                $query->where(function ($q) use ($search) {
                     $q->where('name', 'like', "%{$search}%")
-                      ->orWhereHas('client', function ($q2) use ($search) {
-                          $q2->where('name', 'like', "%{$search}%");
-                      });
+                        ->orWhereHas('client', function ($q2) use ($search) {
+                            $q2->where('name', 'like', "%{$search}%");
+                        });
                 });
             })
             ->when($request->input('status'), function ($query, $status) {
@@ -49,12 +50,14 @@ class ProjectController extends Controller
         return Inertia::render('Project/Index', [
             'projects' => $projects,
             'clients' => $clients,
-            'filters' => $request->only(['search', 'status', 'client_id'])
+            'filters' => $request->only(['search', 'status', 'client_id']),
         ]);
     }
 
     public function create(Request $request)
     {
+        $this->authorize('create', Project::class);
+
         // Obtener listas de recursos para los dropdowns del formulario
         $clients = Client::select('id', 'name')->get();
         $users = User::select('id', 'name')->get();
@@ -75,6 +78,8 @@ class ProjectController extends Controller
 
     public function store(Request $request)
     {
+        $this->authorize('create', Project::class);
+
         $validatedData = $request->validate([
             'name' => 'required|string|max:255',
             'client_id' => 'nullable|exists:clients,id',
@@ -94,7 +99,7 @@ class ProjectController extends Controller
         $project = Project::create($validatedData);
 
         // Vincular los miembros seleccionados al proyecto
-        if (!empty($validatedData['member_ids'])) {
+        if (! empty($validatedData['member_ids'])) {
             $project->members()->sync($validatedData['member_ids']);
         }
 
@@ -108,6 +113,8 @@ class ProjectController extends Controller
 
     public function show(Project $project)
     {
+        $this->authorize('view', $project);
+
         $project->load([
             'client:id,name',
             'members:id,name,profile_photo_path',
@@ -119,7 +126,7 @@ class ProjectController extends Controller
 
         // Calcular el tiempo total invertido sumando el campo 'total_invested_minutes' de las tareas ya cargadas.
         $totalMinutes = $project->tasks->sum('total_invested_minutes');
-        
+
         // Formatear el tiempo a "Xh Ym"
         $hours = floor($totalMinutes / 60);
         $minutes = $totalMinutes % 60;
@@ -136,6 +143,8 @@ class ProjectController extends Controller
 
     public function edit(Project $project)
     {
+        $this->authorize('update', $project);
+
         // Carga los miembros actuales del proyecto para pasarlos a la vista
         $project->load('members:id');
 
@@ -147,8 +156,8 @@ class ProjectController extends Controller
         $quotes = Quote::whereIn('status', ['Aceptado', 'Pagado'])
             ->where(function ($query) use ($project) {
                 $query->whereDoesntHave('project')
-                      ->orWhere('id', $project->quote_id) // Seguro extra: siempre incluye el vinculado actual
-                      ->orWhere('project_id', $project->id);
+                    ->orWhere('id', $project->quote_id) // Seguro extra: siempre incluye el vinculado actual
+                    ->orWhere('project_id', $project->id);
             })
             // Seleccionar budgeted_hours para que Vue lo auto-rellene
             ->select('id', 'title', 'client_id', 'amount', 'percentage_discount', 'description', 'budgeted_hours')
@@ -165,6 +174,8 @@ class ProjectController extends Controller
 
     public function update(Request $request, Project $project)
     {
+        $this->authorize('update', $project);
+
         $validatedData = $request->validate([
             'name' => 'required|string|max:255',
             'client_id' => 'nullable|exists:clients,id',
@@ -191,7 +202,7 @@ class ProjectController extends Controller
                 Quote::where('id', $newQuoteId)->update(['project_id' => $project->id]);
             }
         }
-        
+
         // Forzamos explícitamente el quote_id actualizado por si fue removido como nulo
         $validatedData['quote_id'] = $newQuoteId;
 
@@ -208,6 +219,8 @@ class ProjectController extends Controller
 
     public function destroy(Project $project)
     {
+        $this->authorize('delete', $project);
+
         $project->delete();
 
         return redirect()->route('projects.index')->with('success', 'Proyecto eliminado correctamente.');
@@ -216,6 +229,8 @@ class ProjectController extends Controller
     // Nuevo método para actualizar estados rápidos desde el Index
     public function updateStatus(Request $request, Project $project)
     {
+        $this->authorize('update', $project);
+
         $validatedData = $request->validate([
             'status' => ['required', 'string', Rule::in(['Pendiente', 'En proceso', 'Completado', 'Pausado', 'Cancelado'])],
         ]);

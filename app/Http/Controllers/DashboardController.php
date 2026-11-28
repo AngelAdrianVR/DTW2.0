@@ -46,10 +46,10 @@ class DashboardController extends Controller
             ->having('debt', '>', 0.01)
             ->orderBy('debt', 'desc')
             ->get();
-            
+
         // --- KPI de Proyectos y Hostings ---
         $projectsCount = Project::count();
-        
+
         $projectsStats = Project::select('status', DB::raw('count(*) as count'))
             ->groupBy('status')
             ->pluck('count', 'status')
@@ -95,20 +95,20 @@ class DashboardController extends Controller
                 'stats' => [
                     'completed' => $tasks->where('status', 'Completada')->count(),
                     'in_progress' => $tasks->where('status', 'En proceso')->count(),
-                    'in_progress_details' => $tasks->where('status', 'En proceso')->map(function($t) {
+                    'in_progress_details' => $tasks->where('status', 'En proceso')->map(function ($t) {
                         return [
                             'id' => $t->id,
                             'title' => $t->title,
-                            'project_id' => $t->project_id
+                            'project_id' => $t->project_id,
                         ];
                     })->values(),
                     'pending' => $tasks->whereIn('status', ['Pendiente', 'Por hacer'])->count(),
                     'pending_details' => $tasks->whereIn('status', ['Pendiente', 'Por hacer'])
-                        ->map(function($t) {
+                        ->map(function ($t) {
                             return [
                                 'id' => $t->id,
                                 'title' => $t->title,
-                                'project_id' => $t->project_id
+                                'project_id' => $t->project_id,
                             ];
                         })->values(),
                 ],
@@ -116,7 +116,7 @@ class DashboardController extends Controller
         });
 
         // --- KPI Financieros y Gráfica de Ingresos ---
-        
+
         // Calcular Utilidad e IVA desglosado
         $acceptedAndPaidQuotes = Quote::whereIn('status', ['Aceptado', 'Pagado'])->get();
         $totalInvoiced = 0;
@@ -134,7 +134,7 @@ class DashboardController extends Controller
             if ($quote->needs_invoice) {
                 $iva = $amount * 0.16;
                 $finalAmount = $amount + $iva;
-                
+
                 $totalInvoiced += $finalAmount;
                 $totalIva += $iva;
                 $totalUtility += $amount;
@@ -143,13 +143,13 @@ class DashboardController extends Controller
                 $totalUtility += $amount;
             }
         }
-    
+
         // Se actualizó la consulta para incluir el IVA en el total por cliente
         $invoicedPerClient = Quote::query()
             ->join('clients', 'quotes.client_id', '=', 'clients.id')
             ->whereIn('quotes.status', ['Aceptado', 'Pagado'])
             ->select(
-                'clients.name', 
+                'clients.name',
                 DB::raw('SUM(
                     (quotes.amount * (1 - COALESCE(quotes.percentage_discount, 0) / 100)) * (CASE WHEN quotes.needs_invoice = 1 THEN 1.16 ELSE 1 END)
                 ) as total')
@@ -240,7 +240,7 @@ class DashboardController extends Controller
     public function getFinancialsByYear(Request $request)
     {
         $validated = $request->validate([
-            'year' => 'required|integer|min:2020|max:' . (Carbon::now()->year + 1),
+            'year' => 'required|integer|min:2020|max:'.(Carbon::now()->year + 1),
         ]);
 
         $financials = $this->getFinancialDataForYear($validated['year']);
@@ -288,8 +288,8 @@ class DashboardController extends Controller
         ]);
 
         [$year, $weekNumber] = sscanf($request->input('week'), '%d-W%d');
-        
-                $startDate = Carbon::now()->setISODate($year, $weekNumber)->startOfWeek(Carbon::MONDAY);
+
+        $startDate = Carbon::now()->setISODate($year, $weekNumber)->startOfWeek(Carbon::MONDAY);
         $endDate = $startDate->copy()->endOfWeek(Carbon::SUNDAY);
 
         $timeLogs = TimeLog::with('task')
@@ -297,11 +297,11 @@ class DashboardController extends Controller
             ->whereBetween('created_at', [$startDate, $endDate])
             ->orderBy('created_at', 'asc')
             ->get();
-        
+
         $totalWeekMinutes = $timeLogs->sum('duration_minutes');
 
         $logsByDay = $timeLogs->groupBy(function ($log) {
-            return Carbon::parse($log->created_at)->format('Y-m-d'); 
+            return Carbon::parse($log->created_at)->format('Y-m-d');
         });
 
         $formattedLogs = [];
@@ -311,22 +311,23 @@ class DashboardController extends Controller
             $dateKey = $currentDate->format('Y-m-d');
             $dayName = $currentDate->format('l,'); // Monday, Tuesday, etc.
             $dateFormatted = $currentDate->format('d'); // Ej: 23/02/26
-            
+
             $dayLogs = $logsByDay->get($dateKey, collect());
             $totalDayMinutes = $dayLogs->sum('duration_minutes');
 
             $activities = 'Sin actividades registradas';
-            if (!$dayLogs->isEmpty()) {
+            if (! $dayLogs->isEmpty()) {
                 $logsByTask = $dayLogs->groupBy('task_id');
-                
+
                 $activityStrings = $logsByTask->map(function ($taskLogs) {
                     $totalTaskMinutes = $taskLogs->sum('duration_minutes');
                     $taskTitle = $taskLogs->first()->task->title ?? 'Tarea eliminada';
                     $hours = floor($totalTaskMinutes / 60);
                     $minutes = $totalTaskMinutes % 60;
+
                     return sprintf('• %s - %d hrs %d min', $taskTitle, $hours, $minutes);
                 });
-                
+
                 $activities = $activityStrings->implode("\n");
             }
 
@@ -336,7 +337,7 @@ class DashboardController extends Controller
                 'activities' => $activities,
                 'total_day_hours_formatted' => sprintf('%d hrs %d min', floor($totalDayMinutes / 60), $totalDayMinutes % 60),
             ];
-            
+
             $currentDate->addDay();
         }
 
@@ -347,7 +348,7 @@ class DashboardController extends Controller
         return response()->json([
             'week_data' => $formattedLogs,
             'total_week_hours_formatted' => sprintf('%d hrs %d min', floor($totalWeekMinutes / 60), $totalWeekMinutes % 60),
-            'week_label' => "Semana $weekNumber, $year ($startDateLabel al $endDateLabel)"
+            'week_label' => "Semana $weekNumber, $year ($startDateLabel al $endDateLabel)",
         ]);
     }
 

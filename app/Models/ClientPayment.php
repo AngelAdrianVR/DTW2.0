@@ -50,5 +50,5 @@ class ClientPayment extends Model implements HasMedia
     public function quote(): BelongsTo
     {
         return $this->belongsTo(Quote::class);
-    }    
+    }
 }

@@ -25,7 +25,7 @@ return new class extends Migration
             $table->decimal('amount', 10, 2)->comment('Monto del pago');
             $table->date('payment_date')->comment('Fecha en que se realizó el pago');
             $table->text('notes')->nullable()->comment('Notas adicionales sobre el pago');
-            
+
             $table->timestamps();
         });
     }

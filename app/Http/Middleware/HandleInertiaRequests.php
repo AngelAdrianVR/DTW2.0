@@ -3,9 +3,9 @@
 namespace App\Http\Middleware;
 
 use Illuminate\Http\Request;
-use Inertia\Middleware;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\File;
+use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
 {
@@ -37,6 +37,8 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        $user = $request->user();
+
         return array_merge(parent::share($request), [
             // Compartimos los mensajes 'flash' de la sesión con el frontend.
             // Esto permite que el componente de Vue reciba el mensaje que enviaste desde el controlador.
@@ -47,7 +49,11 @@ class HandleInertiaRequests extends Middleware
                 ];
             },
             'auth' => [
-                'user' => $request->user(),
+                // `is_admin` viaja aparte del modelo para que el menú lateral
+                // pueda ocultar las secciones de administración al operador.
+                'user' => $user ? array_merge($user->toArray(), [
+                    'is_admin' => $user->isAdmin(),
+                ]) : null,
             ],
             // Compartimos el idioma actual y las traducciones
             'locale' => function () {
@@ -59,14 +65,14 @@ class HandleInertiaRequests extends Middleware
                 // Ajustamos la ruta para que coincida con tu estructura de carpetas (ej. lang/es/es.json)
                 $jsonPath = lang_path("{$locale}/{$locale}.json");
 
-                if (!File::exists($jsonPath)) {
+                if (! File::exists($jsonPath)) {
                     // Si el archivo de idioma no existe, intentamos la ruta estándar (ej. lang/es.json) como respaldo.
                     $jsonPath = lang_path("{$locale}.json");
-                    if (!File::exists($jsonPath)) {
+                    if (! File::exists($jsonPath)) {
                         return [];
                     }
                 }
-                
+
                 // Lee el archivo JSON y lo convierte en un array asociativo
                 return json_decode(File::get($jsonPath), true);
             },

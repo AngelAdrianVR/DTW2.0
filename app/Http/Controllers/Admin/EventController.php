@@ -228,7 +228,7 @@ class EventController extends Controller
         try {
             $event->addMediaFromRequest('image')->toMediaCollection('events');
         } catch (\Throwable $e) {
-            Log::warning('No se pudo guardar la portada del evento ' . $event->id . ': ' . $e->getMessage());
+            Log::warning('No se pudo guardar la portada del evento '.$event->id.': '.$e->getMessage());
         }
     }
 }

@@ -16,20 +16,20 @@ return new class extends Migration
             $table->string('name'); // Ej: "Bálsamo Pedico", "Kit Pro Salud"
             $table->string('sku')->unique()->nullable(); // Código de producto
             $table->text('description')->nullable();
-            
-            $table->boolean('is_kit')->default(false); 
-            
+
+            $table->boolean('is_kit')->default(false);
+
             // Campo 'category' como ENUM en español
             $table->enum('category', ['Material', 'Insumo', 'Empaque', 'Kit Terminado'])
-                  ->nullable()
-                  ->comment('Clasificación del producto');
+                ->nullable()
+                ->comment('Clasificación del producto');
 
-            $table->integer('stock')->default(0); 
-            
+            $table->integer('stock')->default(0);
+
             // Campo 'unit_of_measure' como ENUM en español
             $table->enum('unit_of_measure', ['Pieza', 'Mililitro', 'Gramo', 'Kit', 'Kilogramo', 'Metro', 'Rollo', 'Litro'])
-                  ->default('Pieza');
-            
+                ->default('Pieza');
+
             $table->timestamps();
         });
     }

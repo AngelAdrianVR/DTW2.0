@@ -6,9 +6,10 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    public function up() {
-    Schema::table('tpsp_products', function (Blueprint $table) {
-        $table->boolean('is_public')->default(true)->after('is_kit');
-    });
-}
+    public function up()
+    {
+        Schema::table('tpsp_products', function (Blueprint $table) {
+            $table->boolean('is_public')->default(true)->after('is_kit');
+        });
+    }
 };

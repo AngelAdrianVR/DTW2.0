@@ -78,8 +78,6 @@ class Project extends Model
     /**
      * Accessor para obtener el total de horas invertidas en un formato legible.
      * Esto convierte los minutos almacenados en la BD a un formato "HH:MM".
-     *
-     * @return \Illuminate\Database\Eloquent\Casts\Attribute
      */
     protected function totalHoursInvested(): Attribute
     {
@@ -90,6 +88,7 @@ class Project extends Model
                 }
                 $hours = floor($this->total_invested_minutes / 60);
                 $minutes = $this->total_invested_minutes % 60;
+
                 return sprintf('%02d:%02d', $hours, $minutes);
             }
         );

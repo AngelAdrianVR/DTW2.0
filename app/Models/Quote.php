@@ -139,10 +139,11 @@ class Quote extends Model implements HasMedia
     {
         return $this->hasMany(ClientPayment::class);
     }
-    
+
     public function getBalanceAttribute(): float
     {
         $totalPaid = $this->payments()->sum('amount');
+
         return (float) $this->getFinalAmountAttribute() - (float) $totalPaid;
     }
 }

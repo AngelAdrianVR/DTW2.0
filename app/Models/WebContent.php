@@ -72,8 +72,6 @@ class WebContent extends Model implements HasMedia
 
     /**
      * Accessor for the optional cover image chosen by the back-office.
-     *
-     * @return string|null
      */
     public function getCoverUrlAttribute(): ?string
     {
@@ -87,8 +85,6 @@ class WebContent extends Model implements HasMedia
      * Ojo: `getFirstMediaUrl()` sin argumentos busca la colección `default`,
      * pero el back-office guarda la galería en la colección del propio tipo
      * (`portfolio`, `own_projects`, `client_logos`, `advertising`).
-     *
-     * @return string|null
      */
     public function getImageUrlAttribute(): ?string
     {
@@ -112,14 +108,13 @@ class WebContent extends Model implements HasMedia
     /**
      * Register media conversions.
      *
-     * @param Media|null $media
      * @throws \Spatie\Image\Exceptions\InvalidManipulation
      */
-    public function registerMediaConversions(Media $media = null): void
+    public function registerMediaConversions(?Media $media = null): void
     {
         $this->addMediaConversion('thumb')
-              ->width(368)
-              ->height(232)
-              ->sharpen(10);
+            ->width(368)
+            ->height(232)
+            ->sharpen(10);
     }
 }

@@ -9,12 +9,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Spatie\MediaLibrary\HasMedia;
 use Spatie\MediaLibrary\InteractsWithMedia;
+
 // Asumo que tus modelos usan estas clases
-use App\Models\User;
-use App\Models\Contact;
-use App\Models\Quote;
-use App\Models\Project;
-use App\Models\ClientPayment;
 
 class Client extends Model implements HasMedia
 {

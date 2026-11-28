@@ -2,16 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\tpspInventoryMovement;
 use App\Models\tpspProduct;
-use App\Models\tpspInventoryMovement; 
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log; 
-use Illuminate\Support\Facades\DB; 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class TpspProductController extends Controller
 {
-    
     /**
      * Muestra una lista de los productos.
      */
@@ -24,9 +22,9 @@ class TpspProductController extends Controller
         }
 
         $products = $query->orderBy('name')->get();
-        
+
         $products->each(function ($product) {
-            $product->image_url = $product->getFirstMediaUrl('products', 'thumb') ?: null; 
+            $product->image_url = $product->getFirstMediaUrl('products', 'thumb') ?: null;
         });
 
         return $products;
@@ -41,14 +39,14 @@ class TpspProductController extends Controller
             'name' => 'required|string|max:255',
             'sku' => 'nullable|string|unique:tpsp_products,sku',
             'category' => ['required', 'string', Rule::in(['Material', 'Insumo', 'Empaque', 'Producto Terminado'])],
-            'unit_of_measure' => ['required', 'string', Rule::in(['Pieza', 'Mililitro', 'Gramo', 'Kit', 'Kilogramo','Metro','Rollo','Litro'])],
+            'unit_of_measure' => ['required', 'string', Rule::in(['Pieza', 'Mililitro', 'Gramo', 'Kit', 'Kilogramo', 'Metro', 'Rollo', 'Litro'])],
             'stock' => 'required|numeric',
             'is_kit' => 'required|boolean',
             'is_public' => 'boolean', // NUEVO: Validación de visibilidad pública
         ]);
 
         // Si no se envía is_public, forzamos a true por defecto
-        if (!isset($validatedData['is_public'])) {
+        if (! isset($validatedData['is_public'])) {
             $validatedData['is_public'] = true;
         }
 
@@ -66,6 +64,7 @@ class TpspProductController extends Controller
     public function show(TpspProduct $product)
     {
         $product->image_url = $product->getFirstMediaUrl('products', 'thumb') ?: null;
+
         return $product;
     }
 
@@ -75,14 +74,14 @@ class TpspProductController extends Controller
             'name' => 'required|string|max:255',
             'sku' => ['nullable', 'string', Rule::unique('tpsp_products', 'sku')->ignore($product->id)],
             'category' => ['required', 'string', Rule::in(['Material', 'Insumo', 'Empaque', 'Producto Terminado'])],
-            'unit_of_measure' => ['required', 'string', Rule::in(['Pieza', 'Mililitro', 'Gramo', 'Kit', 'Kilogramo','Metro','Rollo','Litro'])],
+            'unit_of_measure' => ['required', 'string', Rule::in(['Pieza', 'Mililitro', 'Gramo', 'Kit', 'Kilogramo', 'Metro', 'Rollo', 'Litro'])],
             'stock' => 'required|numeric',
             'is_kit' => 'required|boolean',
             'is_public' => 'boolean', // NUEVO: Validación de visibilidad pública
         ]);
-        
+
         // Prevención en caso de que is_public venga nulo por el frontend
-        if (!isset($validatedData['is_public'])) {
+        if (! isset($validatedData['is_public'])) {
             $validatedData['is_public'] = false;
         }
 
@@ -92,8 +91,8 @@ class TpspProductController extends Controller
             $product->clearMediaCollection('products');
             $product->addMediaFromRequest('image')->toMediaCollection('products');
         }
-        
-        $product->load('media'); 
+
+        $product->load('media');
         $product->image_url = $product->getFirstMediaUrl('products', 'thumb') ?: null;
 
         return response()->json($product);
@@ -112,6 +111,7 @@ class TpspProductController extends Controller
         }
 
         $product->delete();
+
         return response()->noContent();
     }
 
@@ -130,7 +130,7 @@ class TpspProductController extends Controller
         // Bloquear Devolución de producto si el stock ya está en negativo
         if ($validatedData['type'] === 'Devolución de producto' && $product->stock < 0) {
             return response()->json([
-                'message' => 'No se puede registrar una devolución porque el producto ya tiene stock negativo (' . $product->stock . '). Regulariza el inventario primero con una Entrada o Compra.'
+                'message' => 'No se puede registrar una devolución porque el producto ya tiene stock negativo ('.$product->stock.'). Regulariza el inventario primero con una Entrada o Compra.',
             ], 422);
         }
 
@@ -152,11 +152,13 @@ class TpspProductController extends Controller
             DB::commit();
 
             $product->image_url = $product->getFirstMediaUrl('products', 'thumb') ?: null;
+
             return response()->json($product);
 
         } catch (\Exception $e) {
             DB::rollBack();
-            return response()->json(['message' => 'Error al ajustar stock: ' . $e->getMessage()], 500);
+
+            return response()->json(['message' => 'Error al ajustar stock: '.$e->getMessage()], 500);
         }
     }
 
@@ -165,7 +167,7 @@ class TpspProductController extends Controller
         $movements = tpspInventoryMovement::where('product_id', $product->id)
             ->orderBy('created_at', 'desc')
             ->get();
-            
+
         return response()->json($movements);
     }
 }

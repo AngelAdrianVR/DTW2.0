@@ -9,7 +9,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('quotes', function (Blueprint $table) {
-            if (!Schema::hasColumn('quotes', 'needs_invoice')) {
+            if (! Schema::hasColumn('quotes', 'needs_invoice')) {
                 $table->boolean('needs_invoice')->default(false)->after('show_bank_info');
             }
         });

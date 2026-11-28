@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\ClientPayment;
-use App\Models\Quote;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Support\Facades\Storage;
@@ -22,6 +21,8 @@ class ClientPaymentController extends Controller
 
     public function store(Request $request)
     {
+        $this->authorize('create', ClientPayment::class);
+
         // 1. Validamos los datos, incluyendo el archivo 'receipt'
         $validated = $request->validate([
             'client_id' => 'required|exists:clients,id',
@@ -37,23 +38,10 @@ class ClientPaymentController extends Controller
             $validated['receipt'] = $request->file('receipt')->store('receipts', 'public');
         }
 
-        // 3. Creamos el registro del pago con la ruta del archivo ya incluida
+        // 3. Creamos el registro del pago con la ruta del archivo ya incluida.
+        // ClientPaymentObserver recalcula el estado de la cotización comparando
+        // contra el saldo real (final_amount), así que aquí no hace falta nada más.
         ClientPayment::create($validated);
-
-        // 4. Lógica para actualizar el estado de la cotización
-        if (!empty($validated['quote_id'])) {
-            $quote = Quote::find($validated['quote_id']);
-
-            if ($quote) {
-                // Sumar todos los pagos asociados a esta cotización
-                $totalPaidForQuote = ClientPayment::where('quote_id', $quote->id)->sum('amount');
-
-                if ($totalPaidForQuote >= $quote->amount) {
-                    $quote->status = 'Pagado';
-                    $quote->save();
-                }
-            }
-        }
 
         return Redirect::back()->with('success', 'Pago registrado con éxito.');
     }
@@ -70,6 +58,8 @@ class ClientPaymentController extends Controller
 
     public function update(Request $request, ClientPayment $clientPayment)
     {
+        $this->authorize('update', $clientPayment);
+
         $validated = $request->validate([
             'amount' => 'required|numeric|min:0.01',
             'payment_date' => 'required|date',
@@ -85,48 +75,22 @@ class ClientPaymentController extends Controller
             $validated['receipt'] = $request->file('receipt')->store('receipts', 'public');
         }
 
+        // ClientPaymentObserver recalcula el estado de la cotización afectada.
         $clientPayment->update($validated);
-
-        // Actualizar el estado de la cotización si es necesario
-        if ($clientPayment->quote_id) {
-            $quote = Quote::find($clientPayment->quote_id);
-            if ($quote) {
-                $totalPaidForQuote = ClientPayment::where('quote_id', $quote->id)->sum('amount');
-                
-                if ($totalPaidForQuote >= $quote->amount && $quote->status !== 'Pagado') {
-                    $quote->status = 'Pagado';
-                    $quote->save();
-                } elseif ($totalPaidForQuote < $quote->amount && $quote->status === 'Pagado') {
-                    $quote->status = 'Aceptado'; // O el estado previo correspondiente
-                    $quote->save();
-                }
-            }
-        }
 
         return Redirect::back()->with('success', 'Pago actualizado con éxito.');
     }
 
     public function destroy(ClientPayment $clientPayment)
     {
-        $quoteId = $clientPayment->quote_id;
+        $this->authorize('delete', $clientPayment);
 
         if ($clientPayment->receipt) {
             Storage::disk('public')->delete($clientPayment->receipt);
         }
 
+        // ClientPaymentObserver recalcula el estado de la cotización tras el delete.
         $clientPayment->delete();
-
-        // Actualizar el estado de la cotización si es necesario
-        if ($quoteId) {
-            $quote = Quote::find($quoteId);
-            if ($quote && $quote->status === 'Pagado') {
-                $totalPaidForQuote = ClientPayment::where('quote_id', $quote->id)->sum('amount');
-                if ($totalPaidForQuote < $quote->amount) {
-                    $quote->status = 'Aceptado'; // O el estado previo correspondiente
-                    $quote->save();
-                }
-            }
-        }
 
         return Redirect::back()->with('success', 'Pago eliminado con éxito.');
     }
