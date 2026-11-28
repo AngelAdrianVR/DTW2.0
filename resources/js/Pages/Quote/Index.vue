@@ -23,6 +23,7 @@ import Card from 'primevue/card';
 import Toast from 'primevue/toast';
 import IconField from 'primevue/iconfield';
 import InputIcon from 'primevue/inputicon';
+import { copyToClipboard, quoteShareUrl } from '@/utils/quoteShare';
 
 // --- DIRECTIVES ---
 const vTooltip = Tooltip;
@@ -158,6 +159,18 @@ const menuItems = computed(() => {
             command: () => window.open(route('quotes.print', quote.id), '_blank')
         },
         {
+            label: 'Enviar por WhatsApp',
+            icon: 'pi pi-whatsapp',
+            command: () => shareByWhatsApp(quote),
+            visible: Boolean(quote.public_url)
+        },
+        {
+            label: 'Copiar link público',
+            icon: 'pi pi-link',
+            command: () => copyQuoteLink(quote),
+            visible: Boolean(quote.public_url)
+        },
+        {
             label: 'Agregar Pago',
             icon: 'pi pi-dollar',
             command: () => openPaymentDialog(quote),
@@ -187,6 +200,30 @@ const toggleMenu = (event, quote) => {
 };
 
 // --- METHODS ---
+/**
+ * Comparte el link público por WhatsApp. Si la cotización trae teléfono del
+ * prospecto, abre el chat directo; si no, WhatsApp muestra el selector de
+ * contactos.
+ */
+const shareByWhatsApp = (quote) => {
+    if (!quote.public_url) return;
+
+    window.open(quoteShareUrl(quote, quote.public_url, quote.client_phone), '_blank', 'noopener');
+};
+
+const copyQuoteLink = async (quote) => {
+    if (!quote.public_url) return;
+
+    const copied = await copyToClipboard(quote.public_url);
+
+    toast.add({
+        severity: copied ? 'success' : 'error',
+        summary: copied ? 'Link copiado' : 'No se pudo copiar',
+        detail: copied ? 'Pégalo donde quieras enviarlo.' : quote.public_url,
+        life: 4000,
+    });
+};
+
 const openPaymentDialog = (quote) => {
     selectedQuoteForPayment.value = quote;
     paymentForm.reset();

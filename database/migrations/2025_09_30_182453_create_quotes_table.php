@@ -28,7 +28,7 @@ return new class extends Migration
             $table->string('title')->nullable();
             $table->longText('description')->nullable()->comment('Descripción detallada del servicio y alcances');
             $table->decimal('amount', 15, 2)->default(0.00)->comment('Monto total del servicio cotizado');
-            $table->enum('status', ['Pendiente', 'Enviado', 'Aceptado', 'Rechazado', "Pagado"])->default('Pendiente');
+            $table->enum('status', ['Pendiente', 'Enviado', 'Aceptado', 'Rechazado', 'Pagado'])->default('Pendiente');
             $table->enum('origin', ['Interno', 'Web'])->default('Interno');
             $table->date('valid_until')->nullable();
             $table->boolean('show_process')->default(false);

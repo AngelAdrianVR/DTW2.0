@@ -333,7 +333,7 @@ onMounted(() => {
                         <span>{{ $page.props.auth.user.email }}</span>
                     </div>
                     <span class="inline-block mt-2 px-3 py-1 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300 text-xs font-semibold rounded-full">
-                        Super Administrador
+                        {{ $page.props.auth.user.role_label }}
                     </span>
                 </div>
 

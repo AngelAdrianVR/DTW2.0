@@ -24,6 +24,13 @@ const currentMonthName = computed(() => {
     if (!props.data?.current_month_name) return 'este mes';
     return props.data.current_month_name.charAt(0).toUpperCase() + props.data.current_month_name.slice(1);
 });
+
+// Contadores de renovaciones (F2-3): lo que el cron `hosting:renewals` avisa
+// por correo también se ve aquí, sin esperar al correo de las 08:00.
+const hasRenewals = computed(() => {
+    const renewals = props.data?.renewals;
+    return Boolean(renewals && (renewals.overdue > 0 || renewals.due_soon > 0));
+});
 </script>
 
 <template>
@@ -42,6 +49,21 @@ const currentMonthName = computed(() => {
                     <p class="text-3xl font-bold text-gray-900 dark:text-white tracking-tight">{{ data.total }}</p>
                     <p class="text-xs text-gray-500 dark:text-gray-400 font-medium uppercase tracking-wide">Total registrados</p>
                 </div>
+            </div>
+
+            <div v-if="hasRenewals" class="mt-3 flex flex-wrap gap-1.5">
+                <Link v-if="data.renewals.overdue > 0" :href="route('hosting-clients.index')"
+                      title="Hostings con pago vencido"
+                      class="inline-flex items-center gap-1 rounded-full bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide border border-red-100 dark:border-red-900/50 hover:bg-red-100 dark:hover:bg-red-900/50 transition-colors">
+                    <i class="pi pi-exclamation-triangle text-[9px]"></i>
+                    {{ data.renewals.overdue }} vencido{{ data.renewals.overdue === 1 ? '' : 's' }}
+                </Link>
+                <Link v-if="data.renewals.due_soon > 0" :href="route('hosting-clients.index')"
+                      title="Hostings que vencen en la ventana de aviso"
+                      class="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide border border-amber-100 dark:border-amber-900/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors">
+                    <i class="pi pi-clock text-[9px]"></i>
+                    {{ data.renewals.due_soon }} por vencer ({{ data.renewals.days }} d)
+                </Link>
             </div>
         </template>
         <template #content>

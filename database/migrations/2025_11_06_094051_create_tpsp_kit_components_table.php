@@ -20,7 +20,7 @@ return new class extends Migration
 
             $table->decimal('quantity_required', 10, 2);
             $table->timestamps();
-            
+
             $table->unique(['kit_product_id', 'component_product_id'], 'kit_component_unique');
         });
     }

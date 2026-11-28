@@ -1,4 +1,5 @@
 <script setup>
+import { computed } from 'vue';
 import { useForm, Link } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import Back from '@/Components/MyComponents/Back.vue';
@@ -8,6 +9,15 @@ import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import Password from 'primevue/password';
 import Card from 'primevue/card';
+import Dropdown from 'primevue/dropdown';
+
+// --- PROPS ---
+const props = defineProps({
+    roles: {
+        type: Object,
+        required: true,
+    },
+});
 
 // --- FORM ---
 const form = useForm({
@@ -15,7 +25,11 @@ const form = useForm({
     email: '',
     password: '',
     password_confirmation: '',
+    // Por defecto se crea un operador; el administrador decide si da más permisos.
+    role: 'operador',
 });
+
+const roleOptions = computed(() => Object.entries(props.roles).map(([value, label]) => ({ value, label })));
 
 // --- METHODS ---
 const submit = () => {
@@ -57,6 +71,17 @@ const submit = () => {
                                     <label for="email" class="font-semibold text-sm dark:text-zinc-300">Correo Electrónico <span class="text-red-500">*</span></label>
                                     <InputText id="email" v-model="form.email" :class="{ 'p-invalid': form.errors.email }" />
                                     <small v-if="form.errors.email" class="p-error">{{ form.errors.email }}</small>
+                                </div>
+
+                                <div class="flex flex-col gap-2">
+                                    <label for="role" class="font-semibold text-sm dark:text-zinc-300">Rol <span class="text-red-500">*</span></label>
+                                    <Dropdown id="role" v-model="form.role" :options="roleOptions" optionLabel="label" optionValue="value"
+                                              :class="{ 'p-invalid': form.errors.role }" class="w-full" />
+                                    <small class="text-xs text-gray-500 dark:text-zinc-500">
+                                        El administrador gestiona usuarios, el sitio público, los borrados y los montos.
+                                        El operador trabaja el día a día (clientes, cotizaciones, proyectos, tareas y pagos).
+                                    </small>
+                                    <small v-if="form.errors.role" class="p-error">{{ form.errors.role }}</small>
                                 </div>
 
                                 <div class="flex flex-col gap-2">

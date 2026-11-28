@@ -30,7 +30,7 @@ class MigrateLegacyProjects extends Command
      */
     public function handle()
     {
-        $this->info("Iniciando la migración del Módulo de Proyectos...");
+        $this->info('Iniciando la migración del Módulo de Proyectos...');
 
         if ($this->confirm('¿Deseas eliminar TODOS los datos de "projects", "project_members", "tasks" y "time_logs" antes de empezar?', true)) {
             try {
@@ -42,7 +42,8 @@ class MigrateLegacyProjects extends Command
                 DB::statement('SET FOREIGN_key_CHECKS=1;');
                 $this->warn('Las tablas de destino han sido limpiadas.');
             } catch (Throwable $e) {
-                $this->error("Error al limpiar las tablas: " . $e->getMessage());
+                $this->error('Error al limpiar las tablas: '.$e->getMessage());
+
                 return 1;
             }
         }
@@ -52,7 +53,7 @@ class MigrateLegacyProjects extends Command
             $newDb = DB::connection('mysql');
 
             $newDb->transaction(function () use ($oldDb, $newDb) {
-                
+
                 $newDb->statement('SET FOREIGN_key_CHECKS=0;');
 
                 // --- 1. Migrar Proyectos ---
@@ -64,9 +65,9 @@ class MigrateLegacyProjects extends Command
                 foreach ($old_projects as $project) {
                     $quoteId = null;
                     if ($project->quote_id) {
-                       $quoteId = $oldDb->table('quotes')->where('id', $project->quote_id)->exists() ? $project->quote_id : null;
+                        $quoteId = $oldDb->table('quotes')->where('id', $project->quote_id)->exists() ? $project->quote_id : null;
                     }
-                    
+
                     $clientId = null;
                     if ($project->client_id) {
                         $clientId = $oldDb->table('clients')->where('id', $project->client_id)->exists() ? $project->client_id : null;
@@ -178,7 +179,6 @@ class MigrateLegacyProjects extends Command
                 $progressBar->finish();
                 $this->info(' -> Registros de tiempo migrados con éxito.');
 
-
                 // --- 5. Actualizar Cotizaciones con el ID del Proyecto ---
                 $this->line('');
                 $this->info('Actualizando Cotizaciones...');
@@ -186,7 +186,7 @@ class MigrateLegacyProjects extends Command
                 $progressBar = $this->output->createProgressBar($projects_with_quotes->count());
                 foreach ($projects_with_quotes as $project) {
                     $newDb->table('quotes')->where('id', $project->quote_id)->update([
-                        'project_id' => $project->id
+                        'project_id' => $project->id,
                     ]);
                     $progressBar->advance();
                 }
@@ -203,7 +203,7 @@ class MigrateLegacyProjects extends Command
                 $progressBar = $this->output->createProgressBar($project_times->count());
                 foreach ($project_times as $time) {
                     $newDb->table('projects')->where('id', $time->project_id)->update([
-                        'total_invested_minutes' => $time->total_minutes
+                        'total_invested_minutes' => $time->total_minutes,
                     ]);
                     $progressBar->advance();
                 }
@@ -218,16 +218,18 @@ class MigrateLegacyProjects extends Command
 
         } catch (Throwable $e) {
             DB::connection('mysql')->statement('SET FOREIGN_key_CHECKS=1;');
-            $this->error("\n\nERROR DURANTE LA MIGRACIÓN: " . $e->getMessage());
-            $this->error("No se realizó ningún cambio en la nueva base de datos. Revisa el error y vuelve a intentarlo.");
-            Log::error('Error en migración de proyectos: ' . $e->getFile() . ' en línea ' . $e->getLine() . ' - ' . $e->getMessage());
+            $this->error("\n\nERROR DURANTE LA MIGRACIÓN: ".$e->getMessage());
+            $this->error('No se realizó ningún cambio en la nueva base de datos. Revisa el error y vuelve a intentarlo.');
+            Log::error('Error en migración de proyectos: '.$e->getFile().' en línea '.$e->getLine().' - '.$e->getMessage());
+
             return 1;
         }
 
         return 0;
     }
 
-    private function mapProjectStatus(string $oldStatus): string {
+    private function mapProjectStatus(string $oldStatus): string
+    {
         return match (strtolower($oldStatus)) {
             'en revisión', 'pendiente' => 'Pendiente',
             'en proceso' => 'En proceso',
@@ -238,10 +240,12 @@ class MigrateLegacyProjects extends Command
         };
     }
 
-    private function mapTaskStatus(string $oldStatus, bool $isPaused): string {
+    private function mapTaskStatus(string $oldStatus, bool $isPaused): string
+    {
         if ($isPaused) {
             return 'Pausada';
         }
+
         return match (strtolower($oldStatus)) {
             'por hacer' => 'Pendiente',
             'en progreso' => 'En proceso',
@@ -250,7 +254,8 @@ class MigrateLegacyProjects extends Command
         };
     }
 
-    private function mapTaskPriority(string $oldPriority): string {
+    private function mapTaskPriority(string $oldPriority): string
+    {
         return match (strtolower($oldPriority)) {
             'baja' => 'Baja',
             'media' => 'Media',
@@ -259,4 +264,3 @@ class MigrateLegacyProjects extends Command
         };
     }
 }
-

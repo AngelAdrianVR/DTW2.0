@@ -19,7 +19,7 @@ class EventRegistrationTest extends TestCase
 
         $event = $this->makeEvent();
 
-        $response = $this->from('/eventos/' . $event->slug)->post('/eventos/' . $event->slug . '/registro', [
+        $response = $this->from('/eventos/'.$event->slug)->post('/eventos/'.$event->slug.'/registro', [
             'name' => 'Ana Torres',
             'business_name' => 'Ferretería del Norte',
             'phone' => '33 1234 5678',
@@ -27,7 +27,7 @@ class EventRegistrationTest extends TestCase
             'locale' => 'es',
         ]);
 
-        $response->assertRedirect('/eventos/' . $event->slug);
+        $response->assertRedirect('/eventos/'.$event->slug);
         $response->assertSessionHasNoErrors();
         $response->assertSessionHas('flash');
 
@@ -42,7 +42,8 @@ class EventRegistrationTest extends TestCase
         $this->assertSame('¿Qué problema resuelve tu negocio?', $registration->custom_field_label);
         $this->assertSame('Automatizar el inventario', $registration->custom_answer);
 
-        Mail::assertSent(EventRegistrationNotification::class, function (EventRegistrationNotification $mail) use ($registration) {
+        // El aviso interno se encola (ShouldQueue): no bloquea el registro.
+        Mail::assertQueued(EventRegistrationNotification::class, function (EventRegistrationNotification $mail) use ($registration) {
             return $mail->hasTo(config('dtw.lead_email')) && $mail->registration->is($registration);
         });
     }
@@ -60,16 +61,16 @@ class EventRegistrationTest extends TestCase
             'locale' => 'es',
         ];
 
-        $this->post('/eventos/' . $event->slug . '/registro', $payload)->assertSessionHasNoErrors();
+        $this->post('/eventos/'.$event->slug.'/registro', $payload)->assertSessionHasNoErrors();
 
-        $response = $this->post('/eventos/' . $event->slug . '/registro', [
+        $response = $this->post('/eventos/'.$event->slug.'/registro', [
             ...$payload,
             'name' => 'Ana Torres (repetida)',
         ]);
 
         $response->assertSessionHasErrors('phone');
         $this->assertDatabaseCount('event_registrations', 1);
-        Mail::assertSentCount(1);
+        Mail::assertQueuedCount(1);
     }
 
     public function test_registration_is_rejected_when_the_window_is_closed(): void
@@ -81,16 +82,16 @@ class EventRegistrationTest extends TestCase
             'registration_ends_at' => now()->subDay(),
         ]);
 
-        $response = $this->from('/eventos/' . $event->slug)->post('/eventos/' . $event->slug . '/registro', [
+        $response = $this->from('/eventos/'.$event->slug)->post('/eventos/'.$event->slug.'/registro', [
             'name' => 'Ana Torres',
             'phone' => '3312345678',
             'custom_answer' => 'Automatizar el inventario',
         ]);
 
-        $response->assertRedirect('/eventos/' . $event->slug);
+        $response->assertRedirect('/eventos/'.$event->slug);
         $response->assertSessionHas('flash');
         $this->assertDatabaseCount('event_registrations', 0);
-        Mail::assertNothingSent();
+        Mail::assertNothingQueued();
     }
 
     public function test_the_custom_answer_is_required_when_the_event_marks_it(): void
@@ -99,7 +100,7 @@ class EventRegistrationTest extends TestCase
 
         $event = $this->makeEvent(['custom_field_required' => true]);
 
-        $response = $this->post('/eventos/' . $event->slug . '/registro', [
+        $response = $this->post('/eventos/'.$event->slug.'/registro', [
             'name' => 'Ana Torres',
             'phone' => '3312345678',
             'custom_answer' => '',
@@ -115,7 +116,7 @@ class EventRegistrationTest extends TestCase
 
         $event = $this->makeEvent();
 
-        $response = $this->post('/eventos/' . $event->slug . '/registro', [
+        $response = $this->post('/eventos/'.$event->slug.'/registro', [
             'name' => 'Ana Torres',
             'phone' => '1234',
             'custom_answer' => 'Automatizar el inventario',
@@ -131,7 +132,7 @@ class EventRegistrationTest extends TestCase
 
         $event = $this->makeEvent(['is_published' => false]);
 
-        $this->post('/eventos/' . $event->slug . '/registro', [
+        $this->post('/eventos/'.$event->slug.'/registro', [
             'name' => 'Ana Torres',
             'phone' => '3312345678',
             'custom_answer' => 'Automatizar el inventario',
@@ -147,7 +148,7 @@ class EventRegistrationTest extends TestCase
 
         $event = $this->makeEvent();
 
-        $this->post('/eventos/' . $event->slug . '/registro', [
+        $this->post('/eventos/'.$event->slug.'/registro', [
             'name' => 'Ana Torres',
             'phone' => '3312345678',
             'custom_answer' => 'Automatizar el inventario',

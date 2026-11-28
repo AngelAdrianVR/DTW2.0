@@ -12,14 +12,18 @@ return new class extends Migration
     public function up(): void
     {
         // Añadir el campo a la tabla de cotizaciones (quotes)
-        Schema::table('quotes', function (Blueprint $table) {
-            $table->integer('budgeted_hours')->nullable()->after('work_days');
-        });
+        if (! Schema::hasColumn('quotes', 'budgeted_hours')) {
+            Schema::table('quotes', function (Blueprint $table) {
+                $table->integer('budgeted_hours')->nullable()->after('work_days');
+            });
+        }
 
         // Añadir el campo a la tabla de proyectos (projects)
-        Schema::table('projects', function (Blueprint $table) {
-            $table->integer('budgeted_hours')->nullable()->after('budget');
-        });
+        if (! Schema::hasColumn('projects', 'budgeted_hours')) {
+            Schema::table('projects', function (Blueprint $table) {
+                $table->integer('budgeted_hours')->nullable()->after('budget');
+            });
+        }
     }
 
     /**

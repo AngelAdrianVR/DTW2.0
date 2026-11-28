@@ -2,11 +2,11 @@
 
 namespace App\Console\Commands;
 
+use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
-use Carbon\Carbon;
 
 class MigrateLegacyQuotes extends Command
 {
@@ -31,7 +31,7 @@ class MigrateLegacyQuotes extends Command
      */
     public function handle()
     {
-        $this->info("Iniciando la migración de Cotizaciones y Pagos...");
+        $this->info('Iniciando la migración de Cotizaciones y Pagos...');
 
         // Confirmación para limpiar las tablas nuevas
         if ($this->confirm('¿Deseas eliminar TODOS los datos de las tablas "quotes" y "client_payments" antes de empezar? Se recomienda para una migración limpia.', true)) {
@@ -43,7 +43,8 @@ class MigrateLegacyQuotes extends Command
                 DB::statement('SET FOREIGN_KEY_CHECKS=1;');
                 $this->warn('Las tablas "quotes" y "client_payments" han sido limpiadas.');
             } catch (Throwable $e) {
-                $this->error("Error al limpiar las tablas: " . $e->getMessage());
+                $this->error('Error al limpiar las tablas: '.$e->getMessage());
+
                 return 1;
             }
         }
@@ -63,36 +64,42 @@ class MigrateLegacyQuotes extends Command
                     $parent_name = null;
                     if ($quote->client_id) {
                         $old_parent = $oldDb->table('clients')->where('id', $quote->client_id)->first();
-                        if ($old_parent) $parent_name = $old_parent->name;
+                        if ($old_parent) {
+                            $parent_name = $old_parent->name;
+                        }
                     } elseif ($quote->prospect_id) {
                         $old_parent = $oldDb->table('prospects')->where('id', $quote->prospect_id)->first();
-                        if ($old_parent) $parent_name = $old_parent->name;
+                        if ($old_parent) {
+                            $parent_name = $old_parent->name;
+                        }
                     }
 
-                    if (!$parent_name) {
+                    if (! $parent_name) {
                         $this->warn("\n -> Advertencia: No se encontró cliente/prospecto para la cotización '{$quote->name}' (ID antiguo: {$quote->id}). Se omitirá.");
                         $progressBar->advance();
+
                         continue;
                     }
 
                     $new_client = $newDb->table('clients')->where('name', $parent_name)->first();
 
-                    if (!$new_client) {
+                    if (! $new_client) {
                         $this->warn("\n -> Advertencia: No se encontró el cliente '{$parent_name}' en la nueva DB para la cotización '{$quote->name}'. Se omitirá.");
                         $progressBar->advance();
+
                         continue;
                     }
 
                     // 2. Mapear datos y verificar usuario
-                    $description = trim($quote->description . "\n\n" . "Características Adicionales:\n" . $quote->features);
+                    $description = trim($quote->description."\n\n"."Características Adicionales:\n".$quote->features);
                     $status = $this->mapStatus($quote);
                     $valid_until = Carbon::parse($quote->created_at)->addDays($quote->offer_validity_days)->toDateString();
-                    
+
                     // Verificación de existencia del usuario en la nueva base de datos
                     $user_exists = $newDb->table('users')->where('id', $quote->user_id)->exists();
                     $new_user_id = $user_exists ? $quote->user_id : null;
 
-                    if (!$user_exists) {
+                    if (! $user_exists) {
                         $this->warn("\n -> Advertencia: El usuario creador con ID antiguo '{$quote->user_id}' para la cotización '{$quote->name}' no se encontró en la nueva base de datos. El campo 'user_id' se dejará nulo.");
                     }
 
@@ -140,9 +147,10 @@ class MigrateLegacyQuotes extends Command
             $this->info("\n¡MIGRACIÓN DE COTIZACIONES COMPLETADA EXITOSAMENTE!");
 
         } catch (Throwable $e) {
-            $this->error("\n\nERROR DURANTE LA MIGRACIÓN: " . $e->getMessage());
-            $this->error("No se realizó ningún cambio en la nueva base de datos. Revisa el error y vuelve a intentarlo.");
-            Log::error('Error en migración de cotizaciones: ' . $e->getFile() . ' en línea ' . $e->getLine() . ' - ' . $e->getMessage());
+            $this->error("\n\nERROR DURANTE LA MIGRACIÓN: ".$e->getMessage());
+            $this->error('No se realizó ningún cambio en la nueva base de datos. Revisa el error y vuelve a intentarlo.');
+            Log::error('Error en migración de cotizaciones: '.$e->getFile().' en línea '.$e->getLine().' - '.$e->getMessage());
+
             return 1;
         }
 
@@ -151,9 +159,6 @@ class MigrateLegacyQuotes extends Command
 
     /**
      * Determina el estado de la cotización basado en las fechas de la tabla antigua.
-     *
-     * @param object $quote
-     * @return string
      */
     private function mapStatus(object $quote): string
     {
@@ -169,7 +174,7 @@ class MigrateLegacyQuotes extends Command
         if ($quote->sent_at) {
             return 'Enviado';
         }
+
         return 'Pendiente';
     }
 }
-

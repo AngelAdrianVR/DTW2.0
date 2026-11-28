@@ -30,7 +30,7 @@ class MigrateLegacyClients extends Command
      */
     public function handle()
     {
-        $this->info("Iniciando la migración de Clientes y Prospectos...");
+        $this->info('Iniciando la migración de Clientes y Prospectos...');
 
         // Confirmación para limpiar la tabla nueva
         if ($this->confirm('¿Deseas eliminar TODOS los datos de la tabla "clients" antes de empezar? Se recomienda para una migración limpia.', true)) {
@@ -40,7 +40,8 @@ class MigrateLegacyClients extends Command
                 DB::statement('SET FOREIGN_KEY_CHECKS=1;');
                 $this->warn('La tabla "clients" ha sido limpiada.');
             } catch (Throwable $e) {
-                $this->error("Error al limpiar la tabla: " . $e->getMessage());
+                $this->error('Error al limpiar la tabla: '.$e->getMessage());
+
                 return 1;
             }
         }
@@ -64,7 +65,7 @@ class MigrateLegacyClients extends Command
                     $newDb->table('clients')->insert([
                         'name' => $prospect->name,
                         'tax_id' => null, // La tabla antigua de prospectos no tenía RFC/tax_id
-                        'address' => trim($prospect->address . ' ' . $prospect->state),
+                        'address' => trim($prospect->address.' '.$prospect->state),
                         'status' => 'Prospecto', // Se asigna el estado correspondiente
                         'source' => 'Migración Legacy', // Origen para identificar datos migrados
                         'created_at' => $prospect->created_at,
@@ -74,7 +75,6 @@ class MigrateLegacyClients extends Command
                 }
                 $progressBarProspects->finish();
                 $this->info(' -> Prospectos migrados con éxito a la tabla de clientes.');
-
 
                 // --- 2. Migrar la tabla `clients` antigua ---
                 $this->line('');
@@ -86,7 +86,7 @@ class MigrateLegacyClients extends Command
                     $newDb->table('clients')->insert([
                         'name' => $client->name,
                         'tax_id' => $client->rfc, // Mapeo de rfc a tax_id
-                        'address' => trim($client->address . ' ' . $client->state),
+                        'address' => trim($client->address.' '.$client->state),
                         'status' => 'Cliente', // Se asigna el estado correspondiente
                         'source' => 'Migración Legacy',
                         'created_at' => $client->created_at,
@@ -103,9 +103,10 @@ class MigrateLegacyClients extends Command
             $this->info("Todos los clientes y prospectos han sido transferidos a la nueva tabla 'clients'.");
 
         } catch (Throwable $e) {
-            $this->error("\n\nERROR DURANTE LA MIGRACIÓN: " . $e->getMessage());
-            $this->error("No se realizó ningún cambio en la nueva base de datos. Revisa el error y vuelve a intentarlo.");
-            Log::error('Error en migración de clientes: ' . $e->getFile() . ' en línea ' . $e->getLine() . ' - ' . $e->getMessage());
+            $this->error("\n\nERROR DURANTE LA MIGRACIÓN: ".$e->getMessage());
+            $this->error('No se realizó ningún cambio en la nueva base de datos. Revisa el error y vuelve a intentarlo.');
+            Log::error('Error en migración de clientes: '.$e->getFile().' en línea '.$e->getLine().' - '.$e->getMessage());
+
             return 1;
         }
 

@@ -15,6 +15,7 @@ import PrimeVue from 'primevue/config';
 import Accordion from 'primevue/accordion';
 import AccordionTab from 'primevue/accordiontab';
 import ToastService from 'primevue/toastservice';
+import Tooltip from 'primevue/tooltip';
 import Chart from 'primevue/chart';
 import 'primeicons/primeicons.css';
 import ConfirmationService from 'primevue/confirmationservice'; 
@@ -77,6 +78,7 @@ createInertiaApp({
             .use(ConfirmationService)
             .use(ToastService)
             .directive('reveal', reveal)
+            .directive('tooltip', Tooltip)
             .mount(el);
     },
     progress: {

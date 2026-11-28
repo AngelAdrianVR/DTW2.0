@@ -1,4 +1,5 @@
 <script setup>
+import { computed } from 'vue';
 import { useForm, Link } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import Back from '@/Components/MyComponents/Back.vue';
@@ -7,10 +8,19 @@ import Back from '@/Components/MyComponents/Back.vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import Card from 'primevue/card';
+import Dropdown from 'primevue/dropdown';
 
 // --- PROPS ---
 const props = defineProps({
     user: Object,
+    roles: {
+        type: Object,
+        required: true,
+    },
+    isLastAdmin: {
+        type: Boolean,
+        default: false,
+    },
 });
 
 // --- FORM ---
@@ -18,7 +28,10 @@ const props = defineProps({
 const form = useForm({
     name: props.user.name,
     email: props.user.email,
+    role: props.user.role,
 });
+
+const roleOptions = computed(() => Object.entries(props.roles).map(([value, label]) => ({ value, label })));
 
 // --- METHODS ---
 const submit = () => {
@@ -58,6 +71,16 @@ const submit = () => {
                                     <label for="email" class="font-semibold text-sm dark:text-zinc-300">Correo Electrónico <span class="text-red-500">*</span></label>
                                     <InputText id="email" v-model="form.email" :class="{ 'p-invalid': form.errors.email }" />
                                     <small v-if="form.errors.email" class="p-error">{{ form.errors.email }}</small>
+                                </div>
+
+                                <div class="flex flex-col gap-2">
+                                    <label for="role" class="font-semibold text-sm dark:text-zinc-300">Rol <span class="text-red-500">*</span></label>
+                                    <Dropdown id="role" v-model="form.role" :options="roleOptions" optionLabel="label" optionValue="value"
+                                              :class="{ 'p-invalid': form.errors.role }" class="w-full" />
+                                    <small v-if="isLastAdmin" class="text-xs text-amber-600 dark:text-amber-400">
+                                        Este es el último administrador: su rol no se puede cambiar.
+                                    </small>
+                                    <small v-if="form.errors.role" class="p-error">{{ form.errors.role }}</small>
                                 </div>
 
                             </div>

@@ -75,18 +75,17 @@ class Task extends Model
 
     /**
      * Accessor para obtener el total de horas invertidas en la tarea en formato legible.
-     *
-     * @return \Illuminate\Database\Eloquent\Casts\Attribute
      */
     protected function totalHoursInvested(): Attribute
     {
         return Attribute::make(
             get: function () {
-                if (!$this->total_invested_minutes || $this->total_invested_minutes <= 0) {
+                if (! $this->total_invested_minutes || $this->total_invested_minutes <= 0) {
                     return '00:00';
                 }
                 $hours = floor($this->total_invested_minutes / 60);
                 $minutes = $this->total_invested_minutes % 60;
+
                 return sprintf('%02d:%02d', $hours, $minutes);
             }
         );

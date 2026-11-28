@@ -14,10 +14,13 @@ import Toast from 'primevue/toast';
 import Menu from 'primevue/menu';
 import ConfirmDialog from 'primevue/confirmdialog';
 import { useConfirm } from "primevue/useconfirm";
+import { copyToClipboard, quoteShareUrl } from '@/utils/quoteShare';
+import { isIncluded, itemsTotal } from '@/utils/quoteMoney';
 
 // --- PROPS ---
 const props = defineProps({
     quote: { type: Object, required: true },
+    whatsappPhone: { type: String, default: null },
 });
 
 // --- STATE MANAGEMENT ---
@@ -34,6 +37,67 @@ const selectedPaymentForMenu = ref(null);
 
 // --- FORMS ---
 const invoiceForm = useForm({ invoice_file: null });
+const replyForm = useForm({ body: '' });
+
+// --- LINK PÚBLICO (WhatsApp) ---
+const publicUrl = computed(() => props.quote.public_url || '');
+
+const shareOnWhatsApp = () => {
+    if (!publicUrl.value) return;
+
+    window.open(quoteShareUrl(props.quote, publicUrl.value, props.whatsappPhone), '_blank', 'noopener');
+};
+
+const copyPublicLink = async () => {
+    if (!publicUrl.value) return;
+
+    const copied = await copyToClipboard(publicUrl.value);
+
+    toast.add({
+        severity: copied ? 'success' : 'error',
+        summary: copied ? 'Link copiado' : 'No se pudo copiar',
+        detail: copied ? 'Pégalo donde quieras enviarlo.' : publicUrl.value,
+        life: 4000,
+    });
+};
+
+const shareStatusLabel = computed(() => {
+    if (!props.quote.views_count) {
+        return 'El cliente todavía no abre el link.';
+    }
+
+    const veces = props.quote.views_count === 1 ? 'vez' : 'veces';
+    const last = props.quote.viewed_at ? ` · última ${formatDateShort(props.quote.viewed_at)}` : '';
+
+    return `Link abierto ${props.quote.views_count} ${veces}${last}`;
+});
+
+// --- CONCEPTOS ---
+const quoteItems = computed(() => props.quote.items || []);
+const quotedItemsTotal = computed(() => itemsTotal(quoteItems.value));
+
+// --- HILO CON EL CLIENTE ---
+const conversation = computed(() => [...(props.quote.responses || [])].reverse());
+
+const responseTitle = (response) => {
+    if (response.type === 'accepted') return 'Aceptó la cotización';
+    if (response.type === 'rejected') return 'Rechazó la cotización';
+
+    return response.author === 'team' ? 'Respondió el equipo' : 'Comentario del cliente';
+};
+
+const sendReply = () => {
+    replyForm.post(route('quotes.responses.store', props.quote.id), {
+        preserveScroll: true,
+        onSuccess: () => {
+            replyForm.reset();
+            toast.add({ severity: 'success', summary: 'Respuesta enviada', detail: 'El cliente la verá en el link de la cotización.', life: 3000 });
+        },
+        onError: () => {
+            toast.add({ severity: 'error', summary: 'Error', detail: 'No se pudo enviar la respuesta.', life: 3000 });
+        },
+    });
+};
 
 const paymentForm = useForm({
     quote_id: props.quote.id,
@@ -181,32 +245,43 @@ const totalPaid = computed(() => {
     return props.quote.payments.reduce((sum, p) => sum + parseFloat(p.amount), 0);
 });
 
-const totalWithDiscount = computed(() => {    
-    let amount = parseFloat(props.quote.amount) || 0;
+// Total contractual: lo aceptado si el cliente ya decidió, si no lo cotizado.
+// Se toma del servidor (`final_amount`) para que el saldo nunca difiera del
+// que calcula QuoteBalanceService.
+const contractTotal = computed(() => {
+    const value = parseFloat(props.quote.final_amount);
+
+    return Number.isFinite(value) ? value : 0;
+});
+
+// Total cotizado con IVA y retención, para comparar cuando el cliente dejó
+// servicios fuera.
+const quotedFinal = computed(() => {
+    if (props.quote.accepted_subtotal === null) {
+        return contractTotal.value;
+    }
+
+    const base = parseFloat(props.quote.amount) || 0;
     const discount = parseFloat(props.quote.percentage_discount) || 0;
-    
-    if (discount > 0 && discount <= 100) {
-        amount = amount - ((amount * discount) / 100);
-    }
-    
-    // Sumar IVA interno
+    let amount = base - (base * discount) / 100;
+
+    // La retención se recalcula sobre el monto cotizado (el guardado es el de
+    // lo aceptado, que puede ser menor).
+    const isr = props.quote.needs_invoice && props.quote.client?.regimen_fiscal === 'persona_moral'
+        ? Math.round(amount * 0.0125 * 100) / 100
+        : 0;
+
     if (props.quote.needs_invoice) {
-        amount = amount * 1.16;
+        amount *= 1.16;
     }
-    
-    // Restar retención ISR (RESICO) — solo si la bandera está activa (protege historial)
-    if (props.quote.aplica_retencion) {
-        const isrRetention = parseFloat(props.quote.isr_retention) || 0;
-        if (isrRetention > 0) {
-            amount = amount - isrRetention;
-        }
-    }
-    
-    return amount;
+
+    amount -= isr;
+
+    return Math.max(0, amount);
 });
 
 const remainingBalance = computed(() => {
-    return Math.max(0, totalWithDiscount.value - totalPaid.value);
+    return Math.max(0, contractTotal.value - totalPaid.value);
 });
 
 const openPaymentDialog = () => {
@@ -419,15 +494,34 @@ const getFileInfo = (fileName) => {
                             <span :class="getStatusClasses(quote.status)" class="mt-1 sm:mt-0">{{ quote.status }}</span>
                         </div>
                         <p class="text-gray-500 dark:text-zinc-400 text-sm sm:text-lg">{{ quote.title }}</p>
+                        <p class="text-[11px] text-gray-400 dark:text-zinc-500 mt-1 flex items-center gap-1.5">
+                            <i class="pi pi-whatsapp text-emerald-500"></i>
+                            <span>{{ shareStatusLabel }}</span>
+                        </p>
                     </div>
                     
-                    <div class="flex items-center gap-2 sm:gap-3 w-full sm:w-auto">
+                    <div class="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+                        <template v-if="quote.public_url">
+                            <Button label="Compartir" icon="pi pi-whatsapp" rounded
+                                class="!bg-emerald-500 !border-emerald-500 hover:!bg-emerald-600 !text-white shadow-sm"
+                                v-tooltip.top="'Enviar el link por WhatsApp'" @click="shareOnWhatsApp" />
+                            <Button icon="pi pi-link" text rounded severity="secondary"
+                                v-tooltip.top="'Copiar link público'" @click="copyPublicLink" />
+                            <a :href="quote.public_url" target="_blank" rel="noopener noreferrer">
+                                <Button icon="pi pi-external-link" text rounded severity="secondary"
+                                    v-tooltip.top="'Abrir link público'" />
+                            </a>
+                        </template>
                          <a :href="route('quotes.print', quote.id)" target="_blank" rel="noopener noreferrer" class="flex-1 sm:flex-none">
                             <Button label="Imprimir" icon="pi pi-print" severity="secondary" outlined rounded class="w-full sm:w-auto !bg-white dark:!bg-transparent !border-gray-300 dark:!border-zinc-600 !text-gray-700 dark:!text-zinc-300 shadow-sm" />
                         </a>
                         <Link v-if="quote.status !== 'Pagado'" :href="route('quotes.edit', quote.id)" class="flex-1 sm:flex-none">
                             <Button label="Editar" icon="pi pi-pencil" rounded class="w-full sm:w-auto !text-[var(--primary-text-color)]" />
                         </Link>
+                        <!-- Pagado es un estado contable: se edita regresando a Aceptado -->
+                        <div v-else class="flex-1 sm:flex-none" v-tooltip.top="'Para editar, regresa la cotización a Aceptado'">
+                            <Button label="Editar" icon="pi pi-pencil" rounded disabled class="w-full sm:w-auto" />
+                        </div>
                     </div>
                 </header>
             </div>
@@ -560,10 +654,99 @@ const getFileInfo = (fileName) => {
                                     </div>
                                 </div>
 
-                                <div class="mt-8 sm:mt-10 pt-6 sm:pt-8 border-t border-gray-100 dark:border-zinc-800">
-                                     <h4 class="text-[10px] sm:text-xs font-bold text-gray-400 dark:text-zinc-500 uppercase tracking-wider mb-3 sm:mb-4">Descripción del Proyecto</h4>
+                                <div v-if="quote.description" class="mt-8 sm:mt-10 pt-6 sm:pt-8 border-t border-gray-100 dark:border-zinc-800">
+                                     <h4 class="text-[10px] sm:text-xs font-bold text-gray-400 dark:text-zinc-500 uppercase tracking-wider mb-3 sm:mb-4">Alcances y Notas</h4>
                                      <div class="prose prose-blue prose-sm sm:prose-lg max-w-none text-gray-600 dark:text-zinc-300 leading-relaxed break-words whitespace-pre-wrap" v-html="quote.description"></div>
                                 </div>
+                            </div>
+                        </section>
+
+                        <!-- Servicios cotizados: qué aceptó y qué dejó fuera el cliente -->
+                        <section v-if="quoteItems.length" class="bg-white dark:bg-zinc-900 rounded-[2rem] shadow-sm border border-gray-100 dark:border-zinc-800 overflow-hidden">
+                            <div class="p-6 sm:p-8">
+                                <div class="flex items-center justify-between mb-4">
+                                    <h3 class="text-base sm:text-lg font-bold text-gray-900 dark:text-zinc-100 flex items-center">
+                                        <i class="pi pi-list mr-2 text-[#6c5b7b] dark:text-purple-300"></i> Servicios Cotizados
+                                    </h3>
+                                    <span class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">{{ quoteItems.length }} conceptos</span>
+                                </div>
+
+                                <ul class="divide-y divide-gray-100 dark:divide-zinc-800">
+                                    <li v-for="item in quoteItems" :key="item.id" class="py-3 flex items-start justify-between gap-4">
+                                        <div class="min-w-0">
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <i :class="item.is_selected ? 'pi pi-check-circle text-emerald-500' : 'pi pi-circle text-gray-300 dark:text-zinc-600'" class="text-sm"></i>
+                                                <p class="text-sm font-semibold text-gray-800 dark:text-zinc-200">{{ item.name }}</p>
+                                                <span v-if="item.is_selected" class="rounded bg-emerald-50 dark:bg-emerald-900/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Aceptado</span>
+                                                <span v-else class="rounded bg-gray-100 dark:bg-zinc-800 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-gray-400">No aceptado</span>
+                                            </div>
+                                            <p v-if="item.description" class="mt-1 ml-6 text-xs text-gray-500 dark:text-zinc-400">{{ item.description }}</p>
+                                        </div>
+                                        <div class="shrink-0 text-right">
+                                            <p class="text-sm font-bold text-gray-900 dark:text-zinc-100">
+                                                {{ isIncluded(item) ? 'Incluido' : formatCurrency(item.subtotal) }}
+                                            </p>
+                                            <p class="text-[10px] text-gray-400">
+                                                {{ item.quantity }} × {{ isIncluded(item) ? '—' : formatCurrency(item.unit_price) }}
+                                            </p>
+                                        </div>
+                                    </li>
+                                </ul>
+
+                                <div class="mt-4 flex flex-wrap justify-end gap-x-6 gap-y-1 border-t border-gray-100 dark:border-zinc-800 pt-4 text-xs">
+                                    <span class="text-gray-500">Total cotizado:
+                                        <strong class="text-gray-900 dark:text-zinc-100">{{ formatCurrency(quotedItemsTotal) }}</strong>
+                                    </span>
+                                    <span v-if="quote.accepted_subtotal !== null" class="font-semibold text-emerald-600 dark:text-emerald-400">
+                                        Aceptado: {{ formatCurrency(quote.accepted_subtotal) }}
+                                    </span>
+                                </div>
+                            </div>
+                        </section>
+
+                        <!-- Hilo con el cliente: lo que escribe el equipo se ve en el link público -->
+                        <section class="bg-white dark:bg-zinc-900 rounded-[2rem] shadow-sm border border-gray-100 dark:border-zinc-800 overflow-hidden">
+                            <div class="p-6 sm:p-8">
+                                <h3 class="text-base sm:text-lg font-bold text-gray-900 dark:text-zinc-100 flex items-center">
+                                    <i class="pi pi-comments mr-2 text-[#6c5b7b] dark:text-purple-300"></i> Conversación con el cliente
+                                </h3>
+                                <p class="mt-1 text-xs text-gray-500 dark:text-zinc-400">
+                                    Aquí quedan las decisiones y dudas. El cliente ve esta conversación en el link de la cotización.
+                                </p>
+
+                                <div v-if="conversation.length" class="mt-5 max-h-80 space-y-3 overflow-y-auto pr-1 custom-scrollbar">
+                                    <div v-for="response in conversation" :key="response.id" class="flex gap-3">
+                                        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold"
+                                            :class="response.author === 'team' ? 'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'">
+                                            {{ (response.author_name || (response.author === 'team' ? 'D' : 'C')).charAt(0).toUpperCase() }}
+                                        </div>
+                                        <div class="min-w-0 flex-1 rounded-2xl px-4 py-2.5"
+                                            :class="response.author === 'team' ? 'bg-blue-50 dark:bg-blue-900/20' : 'bg-gray-50 dark:bg-zinc-800/60'">
+                                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                                <p class="text-[11px] font-bold text-gray-700 dark:text-zinc-200">
+                                                    {{ response.author_name || (response.author === 'team' ? 'DTW' : 'Cliente') }}
+                                                    <span class="ml-1 font-normal text-gray-400">· {{ responseTitle(response) }}</span>
+                                                </p>
+                                                <span class="text-[10px] text-gray-400">{{ formatDateShort(response.created_at) }}</span>
+                                            </div>
+                                            <p v-if="response.body" class="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-gray-600 dark:text-zinc-300">{{ response.body }}</p>
+                                            <p v-if="response.subtotal" class="mt-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                                Total aceptado: {{ formatCurrency(response.subtotal) }}
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <p v-else class="mt-5 text-sm italic text-gray-400 dark:text-zinc-500">Todavía no hay mensajes.</p>
+
+                                <form @submit.prevent="sendReply" class="mt-5 space-y-2">
+                                    <Textarea v-model="replyForm.body" rows="3" autoResize class="w-full !text-sm"
+                                        placeholder="Escribe una respuesta para el cliente..." />
+                                    <small v-if="replyForm.errors.body" class="p-error">{{ replyForm.errors.body }}</small>
+                                    <div class="flex justify-end">
+                                        <Button type="submit" label="Responder" icon="pi pi-send" size="small" rounded
+                                            :loading="replyForm.processing" :disabled="!replyForm.body" />
+                                    </div>
+                                </form>
                             </div>
                         </section>
                     </div>
@@ -579,14 +762,27 @@ const getFileInfo = (fileName) => {
                                 <h3 class="text-lg font-bold text-gray-900 dark:text-zinc-100 mb-6">Resumen Financiero</h3>
                                 
                                 <div class="space-y-4">
+                                    <!-- Cuando el cliente aceptó sólo una parte, se muestra la comparación -->
+                                    <div v-if="quote.accepted_subtotal !== null && quote.accepted_subtotal !== quote.amount"
+                                        class="rounded-xl bg-emerald-50 dark:bg-emerald-900/20 px-3 py-2">
+                                        <div class="flex justify-between text-[11px] text-emerald-700/70 dark:text-emerald-300/70">
+                                            <span>Total cotizado</span>
+                                            <span class="line-through">{{ formatCurrency(quotedFinal) }}</span>
+                                        </div>
+                                        <div class="flex justify-between text-sm font-bold text-emerald-700 dark:text-emerald-300">
+                                            <span>Total aceptado</span>
+                                            <span>{{ formatCurrency(contractTotal) }}</span>
+                                        </div>
+                                    </div>
+
                                     <div class="flex justify-between items-center text-gray-600 dark:text-zinc-400 text-sm sm:text-base">
-                                        <span>Subtotal</span>
+                                        <span>{{ quote.accepted_subtotal !== null ? 'Subtotal aceptado' : 'Subtotal' }}</span>
                                         <span class="font-medium text-gray-900 dark:text-zinc-100">{{ formatCurrency(quote.subtotal ?? quote.amount) }}</span>
                                     </div>
                                     
                                     <div v-if="quote.percentage_discount > 0" class="flex justify-between items-center text-rose-500 bg-rose-50 dark:bg-rose-900/10 px-3 py-2 rounded-lg -mx-3">
                                         <span class="flex items-center text-xs sm:text-sm"><i class="pi pi-tag mr-2"></i> Descuento ({{ quote.percentage_discount }}%)</span>
-                                        <span class="font-bold text-sm sm:text-base">- {{ formatCurrency((quote.amount * quote.percentage_discount) / 100) }}</span>
+                                        <span class="font-bold text-sm sm:text-base">- {{ formatCurrency(((quote.accepted_subtotal ?? quote.amount) * quote.percentage_discount) / 100) }}</span>
                                     </div>
 
                                     <div v-if="quote.needs_invoice" class="flex justify-between items-center text-blue-600 bg-blue-50 dark:bg-blue-900/10 px-3 py-2 rounded-lg -mx-3">
@@ -607,7 +803,7 @@ const getFileInfo = (fileName) => {
                                     <div class="pt-6 mt-2 border-t border-dashed border-gray-200 dark:border-zinc-700">
                                         <div class="flex justify-between items-end">
                                             <span class="text-gray-500 dark:text-zinc-400 text-xs sm:text-sm font-medium uppercase tracking-wide">Total a Pagar</span>
-                                            <span class="text-2xl sm:text-3xl font-extrabold text-blue-600 dark:text-blue-400 tracking-tight">{{ formatCurrency(totalWithDiscount) }}</span>
+                                            <span class="text-2xl sm:text-3xl font-extrabold text-blue-600 dark:text-blue-400 tracking-tight">{{ formatCurrency(contractTotal) }}</span>
                                         </div>
                                         <div class="flex justify-between items-end mt-2" v-if="totalPaid > 0">
                                             <span class="text-gray-500 dark:text-zinc-400 text-xs sm:text-sm font-medium uppercase tracking-wide">Saldo Restante</span>

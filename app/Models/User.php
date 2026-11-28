@@ -17,8 +17,21 @@ class User extends Authenticatable
 {
     use HasApiTokens;
 
+    /** Administrador: usuarios, sitio público, borrados y montos. */
+    public const ROLE_ADMIN = 'admin';
+
+    /** Operador: trabajo diario (CRM, cotizaciones, proyectos, tareas, pagos). */
+    public const ROLE_OPERADOR = 'operador';
+
+    /** @var array<string, string> */
+    public const ROLES = [
+        self::ROLE_ADMIN => 'Administrador',
+        self::ROLE_OPERADOR => 'Operador',
+    ];
+
     /** @use HasFactory<\Database\Factories\UserFactory> */
     use HasFactory;
+
     use HasProfilePhoto;
     use Notifiable;
     use TwoFactorAuthenticatable;
@@ -32,6 +45,7 @@ class User extends Authenticatable
         'name',
         'email',
         'password',
+        'role',
         'last_login_at',
     ];
 
@@ -54,6 +68,7 @@ class User extends Authenticatable
      */
     protected $appends = [
         'profile_photo_url',
+        'role_label',
     ];
 
     /**
@@ -70,7 +85,32 @@ class User extends Authenticatable
         ];
     }
 
+    // ============= ROLES =============
+
+    public function isAdmin(): bool
+    {
+        return $this->role === self::ROLE_ADMIN;
+    }
+
+    public function isOperator(): bool
+    {
+        return $this->role === self::ROLE_OPERADOR;
+    }
+
+    /**
+     * Nombre legible del rol (se comparte con Inertia).
+     */
+    public function getRoleLabelAttribute(): string
+    {
+        return self::ROLES[$this->role] ?? 'Operador';
+    }
+
     // ============= RELACIONES =============
+    public function activityLogs(): HasMany
+    {
+        return $this->hasMany(ActivityLog::class);
+    }
+
     public function assignedClients(): HasMany
     {
         return $this->hasMany(Client::class, 'assigned_to');
@@ -96,7 +136,7 @@ class User extends Authenticatable
         // CORRECCIÓN: Se eliminó ->withPivot('role_in_project')
         // Ahora la relación no intentará buscar una columna de "rol".
         return $this->belongsToMany(Project::class, 'project_members')
-                    ->withTimestamps();
+            ->withTimestamps();
     }
 
     public function pomodoroSetting(): HasOne

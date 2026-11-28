@@ -7,16 +7,18 @@ use App\Models\HostingClient;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
-use Illuminate\Support\Facades\Storage;
 
 class HostingClientController extends Controller
 {
     public function index()
     {
-        $hostingClients = HostingClient::with('client')->latest()->get();
+        // El listado no muestra contraseñas: no hace falta mandarlas al
+        // navegador de cada operador que abre la pantalla (F2-2).
+        $hostingClients = HostingClient::with('client')->latest()->get()
+            ->makeHidden(['support_credentials', 'support_password']);
 
         return Inertia::render('HostingClient/Index', [
-            'hostingClients' => $hostingClients
+            'hostingClients' => $hostingClients,
         ]);
     }
 
@@ -47,14 +49,14 @@ class HostingClientController extends Controller
             'status' => 'required|in:Activo,Suspendido,Cancelado',
             'notes' => 'nullable|string',
         ]);
-        
+
         if (isset($validated['start_date'])) {
             $startDate = Carbon::parse($validated['start_date']);
-            
+
             // Solo calculamos próximo pago si es Interno
             if ($validated['hosting_type'] === 'Interno' && isset($validated['billing_cycle'])) {
-                $validated['next_payment_date'] = $validated['billing_cycle'] === 'Anual' 
-                    ? $startDate->addYear() 
+                $validated['next_payment_date'] = $validated['billing_cycle'] === 'Anual'
+                    ? $startDate->addYear()
                     : $startDate->addMonth();
             } else {
                 $validated['next_payment_date'] = null;
@@ -71,11 +73,13 @@ class HostingClientController extends Controller
             $validated['hosted_urls'] = array_column($validated['hosted_urls'], 'url');
         }
 
-        // Limpiamos credenciales vacías
+        // Limpiamos credenciales vacías. Se reindexa: sin `array_values` un
+        // renglón vacío al inicio deja las llaves desordenadas y el JSON se
+        // guarda como objeto en vez de lista, así que el front recibe `null`.
         if (isset($validated['support_credentials'])) {
-            $validated['support_credentials'] = array_filter($validated['support_credentials'], function($cred) {
-                return !empty($cred['user']) || !empty($cred['password']) || !empty($cred['notes']);
-            });
+            $validated['support_credentials'] = array_values(array_filter($validated['support_credentials'], function ($cred) {
+                return ! empty($cred['user']) || ! empty($cred['password']) || ! empty($cred['notes']);
+            }));
         }
 
         HostingClient::create($validated);
@@ -136,8 +140,8 @@ class HostingClientController extends Controller
 
         if (isset($validated['support_credentials'])) {
             // Re-index array tras el filtrado para evitar crear un objeto en JSON
-            $validated['support_credentials'] = array_values(array_filter($validated['support_credentials'], function($cred) {
-                return !empty($cred['user']) || !empty($cred['password']) || !empty($cred['notes']);
+            $validated['support_credentials'] = array_values(array_filter($validated['support_credentials'], function ($cred) {
+                return ! empty($cred['user']) || ! empty($cred['password']) || ! empty($cred['notes']);
             }));
         } else {
             $validated['support_credentials'] = [];
@@ -162,6 +166,7 @@ class HostingClientController extends Controller
     public function destroy(HostingClient $hostingClient)
     {
         $hostingClient->delete();
+
         return redirect()->route('hosting-clients.index')->with('success', 'Servicio de hosting eliminado.');
     }
 

@@ -39,7 +39,7 @@ class SiteSetting extends Model
         try {
             return static::query()->where('key', $key)->value('value') ?? $default;
         } catch (QueryException $e) {
-            Log::warning('No se pudo leer el ajuste "' . $key . '": ' . $e->getMessage());
+            Log::warning('No se pudo leer el ajuste "'.$key.'": '.$e->getMessage());
 
             return $default;
         }

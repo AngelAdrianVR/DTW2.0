@@ -19,9 +19,9 @@ class TaskController extends Controller
     private function updateProjectAutomatedStatus(Project $project)
     {
         $totalTasks = $project->tasks()->count();
-        
+
         if ($totalTasks === 0) {
-            return; 
+            return;
         }
 
         $completedTasks = $project->tasks()->where('status', 'Completada')->count();
@@ -42,6 +42,8 @@ class TaskController extends Controller
 
     public function store(Request $request)
     {
+        $this->authorize('create', Task::class);
+
         $validated = $request->validate([
             'project_id' => 'required|exists:projects,id',
             'title' => 'required|string|max:255',
@@ -62,6 +64,8 @@ class TaskController extends Controller
 
     public function update(Request $request, Task $task)
     {
+        $this->authorize('update', $task);
+
         $validated = $request->validate([
             'title' => 'required|string|max:255',
             'description' => 'nullable|string',
@@ -83,13 +87,13 @@ class TaskController extends Controller
             'end_date' => $validated['end_date'] ?? null,
             'is_high_priority' => $validated['is_high_priority'] ?? false,
         ]);
-        
+
         $task->project->members()->syncWithoutDetaching([$validated['assigned_to']]);
 
         if (isset($validated['time_logs'])) {
             foreach ($validated['time_logs'] as $logData) {
                 // FIX: Omitimos los registros de tiempo que no tienen minutos (los que están en proceso activo)
-                if (!isset($logData['duration_minutes'])) {
+                if (! isset($logData['duration_minutes'])) {
                     continue;
                 }
 
@@ -97,18 +101,20 @@ class TaskController extends Controller
                 if ($timeLog && $timeLog->duration_minutes !== $logData['duration_minutes']) {
                     $difference = $logData['duration_minutes'] - $timeLog->duration_minutes;
                     $timeLog->update(['duration_minutes' => $logData['duration_minutes']]);
-                    
+
                     $task->increment('total_invested_minutes', $difference);
                     $task->project->increment('total_invested_minutes', $difference);
                 }
             }
         }
-        
+
         return redirect()->back()->with('success', 'Tarea y tiempos actualizados.');
     }
 
     public function destroy(Task $task)
     {
+        $this->authorize('delete', $task);
+
         $project = $task->project;
         $investedMinutes = $task->total_invested_minutes;
 
@@ -126,6 +132,8 @@ class TaskController extends Controller
 
     public function updateStatus(Request $request, Task $task)
     {
+        $this->authorize('update', $task);
+
         $validated = $request->validate([
             'status' => 'required|string|in:Pendiente,En proceso,Completada',
         ]);
@@ -142,10 +150,10 @@ class TaskController extends Controller
         DB::beginTransaction();
         try {
             if ($newStatus === 'En proceso' && $oldStatus !== 'En proceso') {
-                if (!$task->start_date) {
+                if (! $task->start_date) {
                     $task->update(['start_date' => Carbon::today()]);
                 }
-                
+
                 TimeLog::create([
                     'task_id' => $task->id,
                     'user_id' => Auth::id(),
@@ -155,14 +163,14 @@ class TaskController extends Controller
 
             if ($oldStatus === 'En proceso' && $newStatus !== 'En proceso') {
                 $timeLog = TimeLog::where('task_id', $task->id)
-                                  ->whereNull('end_time')
-                                  ->latest('start_time')
-                                  ->first();
+                    ->whereNull('end_time')
+                    ->latest('start_time')
+                    ->first();
 
                 if ($timeLog) {
                     $startTime = Carbon::parse($timeLog->start_time);
                     $endTime = Carbon::now();
-                    
+
                     $durationInSeconds = $endTime->diffInSeconds($startTime, true);
                     $durationInMinutes = max(0, (int) round($durationInSeconds / 60));
 
@@ -171,10 +179,10 @@ class TaskController extends Controller
                         'duration_minutes' => $durationInMinutes,
                         'updated_at' => Carbon::now(),
                     ]);
-                    
+
                     if ($durationInMinutes > 0) {
                         $task->update([
-                            'total_invested_minutes' => DB::raw("total_invested_minutes + $durationInMinutes")
+                            'total_invested_minutes' => DB::raw("total_invested_minutes + $durationInMinutes"),
                         ]);
                         $task->project->increment('total_invested_minutes', $durationInMinutes);
                         $task->refresh();
@@ -183,7 +191,7 @@ class TaskController extends Controller
             }
 
             if ($newStatus === 'Completada' && $oldStatus !== 'Completada') {
-                if (!$task->end_date) {
+                if (! $task->end_date) {
                     $task->update(['end_date' => Carbon::today()]);
                 }
             }
@@ -195,7 +203,8 @@ class TaskController extends Controller
 
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error('Error updating task status: ' . $e->getMessage());
+            Log::error('Error updating task status: '.$e->getMessage());
+
             return redirect()->back()->with('error', 'Error al actualizar la tarea.');
         }
 

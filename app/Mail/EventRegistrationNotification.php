@@ -4,6 +4,7 @@ namespace App\Mail;
 
 use App\Models\EventRegistration;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
@@ -13,16 +14,15 @@ use Illuminate\Queue\SerializesModels;
  * Aviso interno que recibe el equipo de DTW cuando alguien se registra a un
  * evento desde la página pública.
  *
- * Se envía de forma síncrona y protegido con try/catch en el controlador: si el
- * correo falla, el registro se guarda igualmente.
+ * Se encola (`ShouldQueue`) para no hacer esperar al asistente por el SMTP. El
+ * controlador protege el envío con try/catch: si el encolado falla, el registro
+ * se guarda igualmente.
  */
-class EventRegistrationNotification extends Mailable
+class EventRegistrationNotification extends Mailable implements ShouldQueue
 {
     use Queueable, SerializesModels;
 
-    public function __construct(public EventRegistration $registration)
-    {
-    }
+    public function __construct(public EventRegistration $registration) {}
 
     public function envelope(): Envelope
     {
@@ -30,9 +30,9 @@ class EventRegistrationNotification extends Mailable
 
         return new Envelope(
             subject: 'Nuevo registro · '
-                . ($event?->spanish_title ?: 'Evento DTW')
-                . ' · '
-                . $this->registration->name,
+                .($event?->spanish_title ?: 'Evento DTW')
+                .' · '
+                .$this->registration->name,
         );
     }
 

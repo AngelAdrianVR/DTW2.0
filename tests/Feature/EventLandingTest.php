@@ -32,7 +32,7 @@ class EventLandingTest extends TestCase
     {
         $event = $this->makeEvent();
 
-        $response = $this->get('/eventos/' . $event->slug);
+        $response = $this->get('/eventos/'.$event->slug);
 
         $response->assertOk();
         $response->assertInertia(fn (Assert $page) => $page
@@ -48,7 +48,7 @@ class EventLandingTest extends TestCase
     {
         $event = $this->makeEvent(['is_published' => false]);
 
-        $this->get('/eventos/' . $event->slug)->assertNotFound();
+        $this->get('/eventos/'.$event->slug)->assertNotFound();
     }
 
     public function test_the_status_follows_the_registration_window(): void
@@ -106,7 +106,7 @@ class EventLandingTest extends TestCase
             'sort_order' => 2,
         ]);
 
-        $response = $this->get('/eventos/' . $event->slug);
+        $response = $this->get('/eventos/'.$event->slug);
 
         $response->assertOk();
         $response->assertInertia(fn (Assert $page) => $page

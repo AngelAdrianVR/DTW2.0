@@ -1,0 +1,169 @@
+<script setup>
+/**
+ * Editor de conceptos de una cotización.
+ *
+ * Cada renglón es un servicio con cantidad y precio. Si el precio queda vacío
+ * o se marca «Sin costo», la cotización lo imprime como «Incluido» y no suma
+ * al total (útil para cosas que ya van dentro de otro concepto).
+ *
+ * Cuando la cotización ya fue aceptada, aparece la casilla "En lo aceptado":
+ * desmarcarla deja el servicio cotizado pero fuera del total a cobrar, que es
+ * justo lo que el cliente decidió no llevar.
+ */
+import { computed } from 'vue';
+import InputText from 'primevue/inputtext';
+import InputNumber from 'primevue/inputnumber';
+import Textarea from 'primevue/textarea';
+import Checkbox from 'primevue/checkbox';
+import Button from 'primevue/button';
+import Tooltip from 'primevue/tooltip';
+import { formatCurrency, isIncluded, itemSubtotal, itemsTotal } from '@/utils/quoteMoney';
+
+const props = defineProps({
+    modelValue: { type: Array, default: () => [] },
+    showSelection: { type: Boolean, default: false },
+    errors: { type: Object, default: () => ({}) },
+});
+
+const emit = defineEmits(['update:modelValue']);
+
+// Directiva local de tooltips (PrimeVue no la registra globalmente en este proyecto).
+const vTooltip = Tooltip;
+
+const rows = computed({
+    get: () => props.modelValue || [],
+    set: (value) => emit('update:modelValue', value),
+});
+
+const update = (index, key, value) => {
+    rows.value = rows.value.map((row, i) => (i === index ? { ...row, [key]: value } : row));
+};
+
+const addRow = () => {
+    rows.value = [
+        ...rows.value,
+        { name: '', description: '', quantity: 1, unit_price: null, is_selected: true, is_required: false },
+    ];
+};
+
+const removeRow = (index) => {
+    rows.value = rows.value.filter((_, i) => i !== index);
+};
+
+const toggleIncluded = (index, included) => {
+    update(index, 'unit_price', included ? null : 0);
+};
+
+const total = computed(() => itemsTotal(rows.value));
+const selectedTotal = computed(() => itemsTotal(rows.value, { onlySelected: true }));
+const errorFor = (index, field) => props.errors?.[`items.${index}.${field}`];
+
+/** Ayuda del interruptor: explica por qué el precio queda deshabilitado. */
+const includedHint =
+    'Un servicio «sin costo» ya está pagado dentro de otro concepto: se imprime como «Incluido» y no suma al total. Desmárcalo para capturar un precio.';
+
+</script>
+
+<template>
+    <div class="overflow-hidden rounded-xl border border-gray-100 bg-gray-50/60 dark:border-zinc-800 dark:bg-zinc-800/20">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-2.5 dark:border-zinc-800">
+            <div class="flex items-center gap-2">
+                <h3 class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Servicios cotizados</h3>
+                <span class="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-gray-500 shadow-sm dark:bg-zinc-900 dark:text-zinc-400">
+                    {{ rows.length }}
+                </span>
+            </div>
+            <Button type="button" label="Agregar servicio" icon="pi pi-plus" size="small" text
+                class="!text-[11px] !font-bold !text-[#6c5b7b] dark:!text-purple-300" @click="addRow" />
+        </div>
+
+        <div v-if="rows.length === 0" class="px-4 py-8 text-center">
+            <i class="pi pi-inbox text-xl text-gray-300 dark:text-zinc-600"></i>
+            <p class="mt-2 text-xs italic text-gray-400">Sin servicios todavía. Agrega el primero.</p>
+        </div>
+        <div v-else class="space-y-3 p-3 sm:p-4">
+            <div v-for="(row, index) in rows" :key="index"
+                class="rounded-xl border border-gray-100 bg-white p-3 shadow-sm transition-shadow hover:shadow-md sm:p-4 dark:border-zinc-800 dark:bg-zinc-900">
+                <!-- Nombre del servicio -->
+                <div class="flex items-start gap-2">
+                    <span class="mt-[0.55rem] flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#6c5b7b]/10 text-[10px] font-bold text-[#6c5b7b] dark:bg-purple-400/10 dark:text-purple-300">
+                        {{ index + 1 }}
+                    </span>
+                    <div class="min-w-0 flex-1">
+                        <InputText v-model="row.name" :placeholder="`Servicio ${index + 1}`" class="w-full !text-sm"
+                            :class="{ 'p-invalid': errorFor(index, 'name') }" />
+                        <small v-if="errorFor(index, 'name')" class="p-error">{{ errorFor(index, 'name') }}</small>
+                    </div>
+                    <Button type="button" icon="pi pi-trash" severity="danger" text rounded
+                        class="!h-8 !w-8 shrink-0 !p-0" v-tooltip.top="'Quitar servicio'" @click="removeRow(index)" />
+                </div>
+
+                <!-- Detalle -->
+                <Textarea v-model="row.description" rows="2" class="mt-2 w-full !text-xs"
+                    placeholder="Detalle del alcance (opcional)" />
+
+                <!-- Dinero -->
+                <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div class="flex min-w-0 flex-col gap-1">
+                        <label class="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Cantidad</label>
+                        <InputNumber v-model="row.quantity" :min="0.01" :max="9999" :minFractionDigits="0"
+                            :maxFractionDigits="2" class="w-full" inputClass="!text-sm" />
+                        <small v-if="errorFor(index, 'quantity')" class="p-error">{{ errorFor(index, 'quantity') }}</small>
+                    </div>
+                    <div class="flex min-w-0 flex-col gap-1">
+                        <label class="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Precio unitario</label>
+                        <InputNumber v-model="row.unit_price" mode="currency" currency="MXN" locale="es-MX"
+                            :disabled="isIncluded(row)" placeholder="Sin costo" class="w-full" inputClass="!text-sm" />
+                        <small v-if="errorFor(index, 'unit_price')" class="p-error">{{ errorFor(index, 'unit_price') }}</small>
+                    </div>
+                    <div class="flex min-w-0 flex-col gap-1">
+                        <label class="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Importe</label>
+                        <span class="field-static" :class="isIncluded(row) ? 'is-muted' : ''">
+                            {{ isIncluded(row) ? 'Incluido' : formatCurrency(itemSubtotal(row)) }}
+                        </span>
+                        <small v-if="isIncluded(row)" class="text-[9.5px] leading-tight text-[#6c5b7b]/80 dark:text-purple-300/80">
+                            No suma al total
+                        </small>
+                    </div>
+                    <div class="flex min-w-0 flex-col gap-1">
+                        <label class="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Cobro</label>
+                        <div v-tooltip.top="includedHint"
+                            class="flex min-h-[2.55rem] items-center gap-1.5 rounded-lg border px-2 transition-colors"
+                            :class="isIncluded(row)
+                                ? 'border-[#6c5b7b]/35 bg-[#6c5b7b]/[0.07]'
+                                : 'border-gray-100 bg-gray-50 dark:border-zinc-800 dark:bg-zinc-800/50'">
+                            <Checkbox :modelValue="isIncluded(row)" :binary="true" :inputId="`included-${index}`"
+                                @update:modelValue="(value) => toggleIncluded(index, value)" />
+                            <label :for="`included-${index}`" class="cursor-pointer text-[11px] font-medium text-gray-600 dark:text-zinc-300">
+                                Sin costo
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Selección del cliente (sólo si ya aceptó) -->
+                <div v-if="showSelection"
+                    class="mt-3 flex items-start gap-2 rounded-lg border border-emerald-200/70 bg-emerald-50/70 px-2.5 py-2 dark:border-emerald-500/30 dark:bg-emerald-500/10">
+                    <Checkbox v-model="row.is_selected" :binary="true" :inputId="`selected-${index}`" />
+                    <label :for="`selected-${index}`" class="cursor-pointer text-[11px] font-medium leading-snug text-emerald-700 dark:text-emerald-400">
+                        Incluido en lo aceptado por el cliente
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900">
+            <p class="max-w-[24rem] text-[10px] leading-snug text-gray-400">
+                «Sin costo» o precio vacío = se imprime como «Incluido» y no suma al total.
+            </p>
+            <div class="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
+                <span class="text-gray-500">Total cotizado
+                    <strong class="text-gray-900 dark:text-zinc-100">{{ formatCurrency(total) }}</strong>
+                </span>
+                <span v-if="showSelection" class="font-semibold text-emerald-600 dark:text-emerald-400">
+                    Aceptado {{ formatCurrency(selectedTotal) }}
+                </span>
+            </div>
+        </div>
+    </div>
+</template>

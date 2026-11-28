@@ -4,6 +4,7 @@ namespace App\Mail;
 
 use App\Models\Quote;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
@@ -13,23 +14,22 @@ use Illuminate\Queue\SerializesModels;
  * Aviso interno que recibe el equipo de DTW cuando entra un lead
  * desde el formulario de la landing.
  *
- * Se envía de forma síncrona y protegido con try/catch en el controlador:
- * si el correo falla, la solicitud del prospecto se guarda igualmente.
+ * Se encola (`ShouldQueue`) para que el prospecto no espere a que responda el
+ * servidor SMTP. El controlador sigue protegiendo el envío con try/catch: si
+ * el encolado falla, la solicitud del prospecto se guarda igualmente.
  */
-class LeadNotification extends Mailable
+class LeadNotification extends Mailable implements ShouldQueue
 {
     use Queueable, SerializesModels;
 
-    public function __construct(public Quote $quote)
-    {
-    }
+    public function __construct(public Quote $quote) {}
 
     public function envelope(): Envelope
     {
         $company = $this->quote->company ?: $this->quote->client_name;
 
         return new Envelope(
-            subject: 'Nuevo lead web · ' . $company . ' · ' . $this->quote->quote_code,
+            subject: 'Nuevo lead web · '.$company.' · '.$this->quote->quote_code,
         );
     }
 

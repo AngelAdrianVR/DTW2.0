@@ -18,6 +18,11 @@ return [
     // Correo interno que recibe el aviso de cada nuevo lead del formulario.
     'lead_email' => env('DTW_LEAD_EMAIL', 'contacto@dtw.com.mx'),
 
+    // Correo que recibe las alertas de operación (respaldos fallidos, colas
+    // atoradas, tareas programadas sin correr). Cae en `lead_email` si no se
+    // define uno propio.
+    'ops_email' => env('DTW_OPS_EMAIL', env('DTW_LEAD_EMAIL', 'contacto@dtw.com.mx')),
+
     // Número de WhatsApp en formato internacional, solo dígitos (para wa.me).
     'whatsapp' => env('DTW_WHATSAPP', '523315314045'),
 

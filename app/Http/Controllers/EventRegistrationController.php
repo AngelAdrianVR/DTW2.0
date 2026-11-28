@@ -98,7 +98,7 @@ class EventRegistrationController extends Controller
             Mail::to($recipient)->send(new EventRegistrationNotification($registration));
         } catch (\Throwable $e) {
             Log::warning(
-                'No se pudo enviar la notificación del registro #' . $registration->id . ': ' . $e->getMessage()
+                'No se pudo enviar la notificación del registro #'.$registration->id.': '.$e->getMessage()
             );
         }
     }
