@@ -61,6 +61,38 @@ const copyPublicLink = async () => {
     });
 };
 
+// --- MENÚ ÚNICO DE COMPARTIR ---
+const shareMenu = ref();
+
+const toggleShareMenu = (event) => shareMenu.value?.toggle(event);
+
+const openPublicLink = () => {
+    if (!publicUrl.value) return;
+
+    window.open(publicUrl.value, '_blank', 'noopener');
+};
+
+const printQuote = () => {
+    window.open(route('quotes.print', props.quote.id), '_blank', 'noopener');
+};
+
+const shareMenuItems = computed(() => {
+    const items = [];
+
+    if (publicUrl.value) {
+        items.push(
+            { label: 'Copiar link público', icon: 'pi pi-link', command: copyPublicLink },
+            { label: 'Abrir link público', icon: 'pi pi-external-link', command: openPublicLink },
+            { label: 'Enviar por WhatsApp', icon: 'pi pi-whatsapp', command: shareOnWhatsApp },
+            { separator: true },
+        );
+    }
+
+    items.push({ label: 'Imprimir cotización', icon: 'pi pi-print', command: printQuote });
+
+    return items;
+});
+
 const shareStatusLabel = computed(() => {
     if (!props.quote.views_count) {
         return 'El cliente todavía no abre el link.';
@@ -130,10 +162,71 @@ const currentStageIndex = computed(() => {
     return stages.value.findIndex(s => s.id === props.quote.status);
 });
 
-const progressWidth = computed(() => {
-    if (currentStageIndex.value === -1 || currentStageIndex.value === 0) return '0%';
-    return `${(currentStageIndex.value / (stages.value.length - 1)) * 100}%`;
+// Riel del stepper: el riel vive entre el 12.5% y el 87.5% del ancho, así que
+// el relleno se escala a ese 75% disponible.
+const progressFill = computed(() => {
+    if (currentStageIndex.value <= 0) return '0%';
+    return `${(currentStageIndex.value / (stages.value.length - 1)) * 75}%`;
 });
+
+const progressTone = computed(() => {
+    return props.quote.status === 'Rechazado'
+        ? 'from-rose-300 to-rose-500 dark:from-rose-400/70 dark:to-rose-500'
+        : 'from-emerald-300 to-emerald-500 dark:from-emerald-400/70 dark:to-emerald-500';
+});
+
+const currentStage = computed(() => stages.value[Math.max(currentStageIndex.value, 0)]);
+const stepNumber = computed(() => Math.max(currentStageIndex.value, 0) + 1);
+
+// Acción secundaria del stepper (rechazar / reactivar) sin duplicar botones
+const statusToggle = computed(() => {
+    if (props.quote.status === 'Rechazado') {
+        return { id: 'Aceptado', label: 'Marcar como aceptada', icon: 'pi pi-check' };
+    }
+
+    if (['Enviado', 'Aceptado'].includes(props.quote.status)) {
+        return { id: 'Rechazado', label: 'Marcar como rechazada', icon: 'pi pi-times' };
+    }
+
+    return null;
+});
+
+const stepState = (index) => {
+    if (index < currentStageIndex.value) return 'done';
+    if (index === currentStageIndex.value) return 'current';
+
+    return 'todo';
+};
+
+const stepClasses = (stage, index) => {
+    const base = 'group relative flex h-11 w-11 items-center justify-center rounded-full text-sm font-bold transition-all duration-300';
+    const clickable = canUpdateTo(stage.id) ? 'cursor-pointer hover:scale-105' : 'cursor-default';
+
+    if (stepState(index) === 'todo') {
+        return `${base} bg-white text-gray-300 ring-1 ring-gray-300 dark:bg-transparent dark:text-zinc-600 dark:ring-white/15 ${clickable}`;
+    }
+
+    if (stepState(index) === 'done') {
+        const tone = stage.id === 'Rechazado'
+            ? 'bg-rose-500 ring-4 ring-rose-500/15'
+            : 'bg-emerald-500 ring-4 ring-emerald-500/15';
+
+        return `${base} text-white shadow-sm ${tone} ${clickable}`;
+    }
+
+    const current = stage.id === 'Rechazado'
+        ? 'bg-rose-500 ring-4 ring-rose-500/20'
+        : 'bg-gradient-to-br from-[#7d6a8d] to-[#6c5b7b] ring-4 ring-[#6c5b7b]/20 dark:from-purple-500 dark:to-purple-700 dark:ring-purple-500/20';
+
+    return `${base} text-white shadow-md ${current} ${clickable}`;
+};
+
+const stepLabelClasses = (index) => {
+    if (stepState(index) === 'todo') return 'text-[11px] font-semibold text-gray-400 dark:text-zinc-600';
+    if (stepState(index) === 'current') return 'text-[11px] font-extrabold text-gray-900 dark:text-white';
+
+    return 'text-[11px] font-semibold text-gray-600 dark:text-zinc-300';
+};
 
 const canUpdateTo = (targetStatus) => {
     if (isUpdatingStatus.value) return false;
@@ -395,17 +488,31 @@ const paymentMenuItems = computed(() => {
 });
 
 // --- HELPERS ---
-const getStatusClasses = (status) => {
-    const base = "px-3 py-1 rounded-full text-xs font-semibold tracking-wide border";
-    const styles = {
-        'Pendiente': 'bg-blue-50 text-blue-600 border-blue-100 dark:bg-blue-900/20 dark:text-blue-300 dark:border-blue-800',
-        'Enviado': 'bg-amber-50 text-amber-600 border-amber-100 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800',
-        'Aceptado': 'bg-emerald-50 text-emerald-600 border-emerald-100 dark:bg-emerald-900/20 dark:text-emerald-300 dark:border-emerald-800',
-        'Rechazado': 'bg-rose-50 text-rose-600 border-rose-100 dark:bg-rose-900/20 dark:text-rose-300 dark:border-rose-800',
-        'Pagado': 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-900/40 dark:text-emerald-400 dark:border-emerald-700',
+
+// Estado sin "chip": punto de color + texto (look de documento, no de dashboard)
+const statusDot = computed(() => {
+    const map = {
+        'Pendiente': 'bg-blue-500',
+        'Enviado': 'bg-amber-500',
+        'Aceptado': 'bg-emerald-500',
+        'Rechazado': 'bg-rose-500',
+        'Pagado': 'bg-emerald-600',
     };
-    return `${base} ${styles[status] || 'bg-gray-50 text-gray-600 border-gray-100 dark:bg-gray-800 dark:text-gray-400'}`;
-};
+
+    return map[props.quote.status] || 'bg-gray-400 dark:bg-zinc-500';
+});
+
+const statusText = computed(() => {
+    const map = {
+        'Pendiente': 'text-blue-600 dark:text-blue-300',
+        'Enviado': 'text-amber-600 dark:text-amber-300',
+        'Aceptado': 'text-emerald-600 dark:text-emerald-300',
+        'Rechazado': 'text-rose-600 dark:text-rose-300',
+        'Pagado': 'text-emerald-700 dark:text-emerald-400',
+    };
+
+    return map[props.quote.status] || 'text-gray-500 dark:text-zinc-400';
+});
 
 const formatDate = (dateString) => {
     if (!dateString) return 'N/A';
@@ -476,179 +583,194 @@ const getFileInfo = (fileName) => {
         <Toast />
         <ConfirmDialog />
 
-        <div class="py-6 sm:py-12">
-            <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 mb-4 sm:mb-6">
-                 <Link :href="route('quotes.index')" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-white dark:bg-zinc-800 border border-gray-200 dark:border-zinc-700 shadow-sm hover:shadow-md hover:bg-gray-50 dark:hover:bg-zinc-700 transition-all duration-300">
-                    <i class="pi pi-arrow-left text-gray-500 dark:text-gray-300"></i>
+        <div class="mx-auto w-full max-w-[1800px] px-2 pb-6 sm:px-3 lg:px-5">
+
+            <!-- Encabezado abierto: sin caja, jerarquía tipográfica -->
+            <header class="pt-1">
+                <Link :href="route('quotes.index')"
+                    class="group inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-gray-400 transition hover:text-[#6c5b7b] dark:text-zinc-500 dark:hover:text-purple-300">
+                    <i class="pi pi-arrow-left text-[9px] transition-transform group-hover:-translate-x-0.5"></i>
+                    Cotizaciones
                 </Link>
-            </div>
-            
-            <!-- Header Content -->
-            <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 mb-6 sm:mb-8">
-                <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6">
-                    <div>
-                        <div class="flex flex-wrap items-center gap-2 sm:gap-3 mb-2">
-                            <h1 class="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#212121] dark:text-zinc-100 tracking-tight">
-                                Cotización #{{ quote.id }}
+
+                <div class="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between lg:gap-10">
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <h1 class="text-2xl font-extrabold tracking-tight text-gray-900 dark:text-white sm:text-[2rem]">
+                                Cotización <span class="font-light text-gray-300 dark:text-zinc-600">#</span>{{ quote.id }}
                             </h1>
-                            <span :class="getStatusClasses(quote.status)" class="mt-1 sm:mt-0">{{ quote.status }}</span>
+                            <span class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em]" :class="statusText">
+                                <span class="h-1.5 w-1.5 rounded-full" :class="statusDot"></span>
+                                {{ quote.status }}
+                            </span>
                         </div>
-                        <p class="text-gray-500 dark:text-zinc-400 text-sm sm:text-lg">{{ quote.title }}</p>
-                        <p class="text-[11px] text-gray-400 dark:text-zinc-500 mt-1 flex items-center gap-1.5">
-                            <i class="pi pi-whatsapp text-emerald-500"></i>
-                            <span>{{ shareStatusLabel }}</span>
-                        </p>
+
+                        <p class="mt-2 max-w-3xl text-base leading-relaxed text-gray-500 dark:text-zinc-400 sm:text-lg">{{ quote.title }}</p>
+
+                        <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-gray-400 dark:text-zinc-500">
+                            <span class="inline-flex items-center gap-1.5">
+                                <i class="pi pi-user text-[10px]"></i>{{ quote.client?.name || 'Sin cliente' }}
+                            </span>
+                            <span class="inline-flex items-center gap-1.5">
+                                <i class="pi pi-calendar text-[10px]"></i>Vigente al {{ formatDate(quote.valid_until) }}
+                            </span>
+                            <span class="inline-flex items-center gap-1.5" :class="quote.views_count ? 'text-emerald-500 dark:text-emerald-400' : ''">
+                                <i class="pi pi-eye text-[10px]"></i>{{ shareStatusLabel }}
+                            </span>
+                        </div>
                     </div>
-                    
-                    <div class="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
-                        <template v-if="quote.public_url">
-                            <Button label="Compartir" icon="pi pi-whatsapp" rounded
-                                class="!bg-emerald-500 !border-emerald-500 hover:!bg-emerald-600 !text-white shadow-sm"
-                                v-tooltip.top="'Enviar el link por WhatsApp'" @click="shareOnWhatsApp" />
-                            <Button icon="pi pi-link" text rounded severity="secondary"
-                                v-tooltip.top="'Copiar link público'" @click="copyPublicLink" />
-                            <a :href="quote.public_url" target="_blank" rel="noopener noreferrer">
-                                <Button icon="pi pi-external-link" text rounded severity="secondary"
-                                    v-tooltip.top="'Abrir link público'" />
-                            </a>
-                        </template>
-                         <a :href="route('quotes.print', quote.id)" target="_blank" rel="noopener noreferrer" class="flex-1 sm:flex-none">
-                            <Button label="Imprimir" icon="pi pi-print" severity="secondary" outlined rounded class="w-full sm:w-auto !bg-white dark:!bg-transparent !border-gray-300 dark:!border-zinc-600 !text-gray-700 dark:!text-zinc-300 shadow-sm" />
-                        </a>
-                        <Link v-if="quote.status !== 'Pagado'" :href="route('quotes.edit', quote.id)" class="flex-1 sm:flex-none">
-                            <Button label="Editar" icon="pi pi-pencil" rounded class="w-full sm:w-auto !text-[var(--primary-text-color)]" />
+
+                    <div class="flex shrink-0 flex-wrap items-center gap-1.5">
+                        <!-- Un solo botón que agrupa: copiar, abrir, WhatsApp e imprimir -->
+                        <button type="button" @click="toggleShareMenu"
+                            class="group inline-flex h-10 items-center gap-2 rounded-full px-3.5 text-sm font-semibold text-gray-600 transition hover:bg-gray-900/[0.04] hover:text-gray-900 dark:text-zinc-300 dark:hover:bg-white/5 dark:hover:text-white">
+                            <i class="pi pi-share-alt text-[13px] text-[#6c5b7b] dark:text-purple-300"></i>
+                            <span class="hidden sm:inline">Compartir</span>
+                            <i class="pi pi-angle-down text-[10px] text-gray-400 transition-transform group-hover:translate-y-0.5"></i>
+                        </button>
+                        <Menu ref="shareMenu" :model="shareMenuItems" popup />
+
+                        <Link v-if="quote.status !== 'Pagado'" :href="route('quotes.edit', quote.id)"
+                            class="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[#6c5b7b] px-5 text-sm font-semibold text-white transition hover:bg-[#5b4c68]">
+                            <i class="pi pi-pencil text-[12px]"></i> Editar
                         </Link>
                         <!-- Pagado es un estado contable: se edita regresando a Aceptado -->
-                        <div v-else class="flex-1 sm:flex-none" v-tooltip.top="'Para editar, regresa la cotización a Aceptado'">
-                            <Button label="Editar" icon="pi pi-pencil" rounded disabled class="w-full sm:w-auto" />
-                        </div>
-                    </div>
-                </header>
-            </div>
-
-            <!-- Apple Style Interactive Timeline -->
-            <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 mb-8 sm:mb-12">
-                <div class="bg-white dark:bg-zinc-900 rounded-[2rem] shadow-sm border border-gray-100 dark:border-zinc-800 p-6 sm:p-8 pt-8 sm:pt-10 relative overflow-hidden">
-                    <h3 class="text-xs sm:text-sm font-bold text-gray-400 dark:text-zinc-500 uppercase tracking-widest mb-6 sm:mb-10 text-center">Progreso de la Cotización</h3>
-                    
-                    <!-- Contenedor ajustado para caber perfectamente sin scroll -->
-                    <div class="pb-6 w-full px-2 sm:px-0">
-                        <div class="relative flex items-center justify-between z-10 mx-auto w-full mb-8 sm:mb-10">
-                            <!-- Barra de fondo -->
-                            <div class="absolute left-0 right-0 top-1/2 h-1.5 bg-gray-100 dark:bg-zinc-800 -translate-y-1/2 rounded-full z-0"></div>
-                            <!-- Barra de progreso con animación -->
-                            <div class="absolute left-0 top-1/2 h-1.5 bg-green-300 dark:bg-green-200 -translate-y-1/2 rounded-full z-0 transition-all duration-700 ease-in-out" :style="{ width: progressWidth }"></div>
-
-                            <!-- Nodos -->
-                            <div v-for="(stage, index) in stages" :key="stage.id" class="relative z-10 flex flex-col items-center group">
-                                
-                                <!-- Botón del Nodo -->
-                                <button 
-                                    @click="changeQuoteStatus(stage.id)"
-                                    :disabled="!canUpdateTo(stage.id)"
-                                    class="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border-[3px] transition-all duration-300 shadow-sm"
-                                    :class="[
-                                        index <= currentStageIndex ? `${stage.color} border-white dark:border-zinc-900 text-white` : 'bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-700 text-gray-400 dark:text-zinc-600',
-                                        canUpdateTo(stage.id) ? 'cursor-pointer hover:scale-110 hover:shadow-md ring-4 ring-blue-50 dark:ring-purple-900/30' : 'cursor-default',
-                                        isUpdatingStatus && canUpdateTo(stage.id) ? 'opacity-50' : ''
-                                    ]"
-                                >
-                                    <i v-if="isUpdatingStatus && canUpdateTo(stage.id)" class="pi pi-spinner pi-spin text-lg sm:text-xl"></i>
-                                    <i v-else :class="stage.icon" class="text-lg sm:text-xl"></i>
-                                </button>
-
-                                <!-- Etiqueta y Fecha Interactiva -->
-                                <div class="absolute top-12 sm:top-14 left-1/2 -translate-x-1/2 flex flex-col items-center w-24 sm:w-32 transition-colors duration-300">
-                                    <span class="whitespace-nowrap text-[10px] sm:text-xs font-bold"
-                                        :class="index <= currentStageIndex ? 'text-gray-800 dark:text-zinc-200' : 'text-gray-400 dark:text-zinc-600'">
-                                        {{ stage.label }}
-                                    </span>
-                                    
-                                    <!-- Editor de Fecha -->
-                                    <div v-if="index <= currentStageIndex" class="mt-1">
-                                        <div v-if="stage.date" 
-                                            @click="openDateEditor(stage)"
-                                            class="flex items-center gap-1 sm:gap-1.5 px-2 py-1 rounded-lg text-[9px] sm:text-[11px] font-medium text-gray-500 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-800 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer transition-all border border-transparent hover:border-gray-200 dark:hover:border-zinc-700 group/date">
-                                            <i class="pi pi-calendar text-[9px] sm:text-[10px] opacity-70 group-hover/date:opacity-100"></i>
-                                            <span class="capitalize">{{ formatDateShort(stage.date) }}</span>
-                                            <i class="pi pi-pencil text-[8px] sm:text-[9px] opacity-0 group-hover/date:opacity-100 transition-opacity"></i>
-                                        </div>
-                                        <div v-else
-                                            @click="openDateEditor(stage)"
-                                            class="flex items-center gap-1 mt-1 text-[9px] sm:text-[10px] font-medium text-blue-500 hover:text-blue-600 cursor-pointer transition-colors px-2 py-1 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/20">
-                                            <i class="pi pi-calendar-plus text-[9px] sm:text-[10px]"></i>
-                                            <span>Definir fecha</span>
-                                        </div>
-                                    </div>
-                                </div>
-                                
-                                <!-- Tooltip guía -->
-                                <div v-if="canUpdateTo(stage.id)" class="absolute -top-10 bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-[10px] py-1 px-3 rounded-lg font-bold opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none shadow-lg">
-                                    Clic para cambiar a {{ stage.label }}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Botón alternativo de rechazo -->
-                    <div v-if="quote.status === 'Enviado'" class="text-center mt-2 sm:mt-6 animate-fade-in-up">
-                        <button @click="changeQuoteStatus('Rechazado')" :disabled="isUpdatingStatus" class="text-xs font-bold text-gray-400 hover:text-red-500 transition-colors underline decoration-dotted underline-offset-4">
-                            O marcar cotización como Rechazada
-                        </button>
-                    </div>
-                    <div v-if="quote.status === 'Rechazado'" class="text-center mt-2 sm:mt-6 animate-fade-in-up">
-                        <button @click="changeQuoteStatus('Aceptado')" :disabled="isUpdatingStatus" class="text-xs font-bold text-gray-400 hover:text-emerald-500 transition-colors underline decoration-dotted underline-offset-4">
-                            O marcar cotización como Aceptada
-                        </button>
-                    </div>
-                    <div v-if="quote.status === 'Aceptado'" class="text-center mt-2 sm:mt-6 animate-fade-in-up">
-                        <button @click="changeQuoteStatus('Rechazado')" :disabled="isUpdatingStatus" class="text-xs font-bold text-gray-400 hover:text-red-500 transition-colors underline decoration-dotted underline-offset-4">
-                            O marcar cotización como Rechazada
-                        </button>
+                        <span v-else v-tooltip.top="'Para editar, regresa la cotización a Aceptado'"
+                            class="inline-flex h-10 cursor-default items-center justify-center gap-2 rounded-full px-3.5 text-sm font-semibold text-gray-400 dark:text-zinc-600">
+                            <i class="pi pi-lock text-[12px]"></i> Editar
+                        </span>
                     </div>
                 </div>
-            </div>
+            </header>
 
-            <!-- Main Content Grid -->
-            <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8">
-                    
-                    <!-- Columna Izquierda: Información Principal -->
-                    <div class="lg:col-span-8 space-y-6 sm:space-y-8">
-                        <section class="bg-white dark:bg-zinc-900 rounded-[2rem] shadow-sm border border-gray-100 dark:border-zinc-800 overflow-hidden">
-                            <div class="p-6 sm:p-8">
-                                <h3 class="text-base sm:text-lg font-bold text-gray-900 dark:text-zinc-100 mb-4 sm:mb-6 flex items-center">
-                                    <i class="pi pi-info-circle mr-2 text-blue-500"></i> Información General
+            <!-- Resumen: cifras sin cajas, solo tipografía y una línea -->
+            <section class="mt-7 border-t border-gray-200/80 pt-5 dark:border-white/10">
+                <dl class="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">
+                    <div>
+                        <dt class="text-[11px] font-medium text-gray-400 dark:text-zinc-500">
+                            {{ quote.accepted_subtotal !== null ? 'Total aceptado' : 'Total cotizado' }}
+                        </dt>
+                        <dd class="mt-1 text-lg font-extrabold tracking-tight text-gray-900 dark:text-white sm:text-xl">{{ formatCurrency(contractTotal) }}</dd>
+                    </div>
+
+                    <div>
+                        <dt class="text-[11px] font-medium text-gray-400 dark:text-zinc-500">Pagado</dt>
+                        <dd class="mt-1 text-lg font-extrabold tracking-tight text-gray-900 dark:text-white sm:text-xl">{{ formatCurrency(totalPaid) }}</dd>
+                    </div>
+
+                    <div>
+                        <dt class="text-[11px] font-medium text-gray-400 dark:text-zinc-500">Saldo pendiente</dt>
+                        <dd class="mt-1 text-lg font-extrabold tracking-tight sm:text-xl"
+                            :class="remainingBalance > 0.01 ? 'text-rose-500 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'">
+                            {{ formatCurrency(remainingBalance) }}
+                        </dd>
+                    </div>
+
+                    <div>
+                        <dt class="text-[11px] font-medium text-gray-400 dark:text-zinc-500">Servicios</dt>
+                        <dd class="mt-1 text-lg font-extrabold tracking-tight text-gray-900 dark:text-white sm:text-xl">
+                            {{ quoteItems.length }}
+                            <span class="text-xs font-medium text-gray-400 dark:text-zinc-500">conceptos</span>
+                        </dd>
+                    </div>
+                </dl>
+            </section>
+
+            <!-- Progreso: directo sobre el fondo, sin contenedor -->
+            <section class="mt-6 border-t border-gray-200/80 pt-5 dark:border-white/10">
+                <div class="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                        <p class="text-[11px] font-medium text-gray-400 dark:text-zinc-500">Progreso</p>
+                        <p class="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
+                            <span class="font-medium text-gray-400 dark:text-zinc-500">Paso {{ stepNumber }} de {{ stages.length }}</span>
+                            <span class="mx-1.5 text-gray-300 dark:text-zinc-600">·</span>{{ currentStage.label }}
+                        </p>
+                    </div>
+
+                    <button v-if="statusToggle" type="button" @click="changeQuoteStatus(statusToggle.id)" :disabled="isUpdatingStatus"
+                        class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-50"
+                        :class="statusToggle.id === 'Rechazado'
+                            ? 'text-rose-500 hover:bg-rose-500/10 dark:text-rose-400'
+                            : 'text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400'">
+                        <i :class="[statusToggle.icon, 'text-[10px]']"></i>
+                        {{ statusToggle.label }}
+                    </button>
+                </div>
+
+                <div class="relative mt-5">
+                    <!-- Riel y avance -->
+                    <div class="absolute left-[12.5%] right-[12.5%] top-[19px] h-1.5 rounded-full bg-gray-200/80 dark:bg-white/10"></div>
+                    <div class="absolute left-[12.5%] top-[19px] h-1.5 rounded-full bg-gradient-to-r transition-all duration-700 ease-out"
+                        :class="progressTone" :style="{ width: progressFill }"></div>
+
+                    <!-- Pasos -->
+                    <div class="relative grid grid-cols-4">
+                        <div v-for="(stage, index) in stages" :key="stage.id" class="flex flex-col items-center text-center">
+                            <button type="button" @click="changeQuoteStatus(stage.id)" :disabled="!canUpdateTo(stage.id)"
+                                :class="[stepClasses(stage, index), isUpdatingStatus && canUpdateTo(stage.id) ? 'opacity-60' : '']">
+                                <span v-if="canUpdateTo(stage.id)"
+                                    class="pointer-events-none absolute -top-9 left-1/2 z-20 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-gray-900 px-2.5 py-1 text-[10px] font-bold text-white opacity-0 shadow-lg transition-opacity duration-200 group-hover:opacity-100 sm:block dark:bg-white dark:text-gray-900">
+                                    Cambiar a {{ stage.label }}
+                                </span>
+                                <i v-if="isUpdatingStatus && canUpdateTo(stage.id)" class="pi pi-spinner pi-spin text-xs"></i>
+                                <i v-else :class="stage.icon" class="text-xs"></i>
+                            </button>
+
+                            <p class="mt-2" :class="stepLabelClasses(index)">{{ stage.label }}</p>
+
+                            <button v-if="index <= currentStageIndex" type="button" @click="openDateEditor(stage)"
+                                class="mt-1 inline-flex max-w-full items-center gap-1 rounded-full px-2 py-1 text-[10px] font-semibold text-gray-400 transition hover:bg-black/5 hover:text-[#6c5b7b] dark:text-zinc-500 dark:hover:bg-white/5 dark:hover:text-purple-300">
+                                <i class="pi pi-calendar text-[9px]"></i>
+                                <span class="truncate capitalize">{{ stage.date ? formatDateShort(stage.date) : 'Definir' }}</span>
+                            </button>
+                            <span v-else class="mt-1 block h-6"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <p class="mt-3 text-center text-[10px] font-medium text-gray-400 dark:text-zinc-600">
+                    Toca un paso para actualizar el estado · las fechas se editan con el calendario
+                </p>
+            </section>
+
+            <!-- Contenido -->
+            <div class="mt-7 grid grid-cols-1 gap-3 sm:gap-4 xl:grid-cols-12">
+                <!-- Columna principal -->
+                <div class="space-y-3 sm:space-y-4 xl:col-span-8">
+                        <section class="bg-white dark:bg-zinc-900 rounded-3xl ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_16px_40px_-28px_rgba(16,24,40,0.3)] overflow-hidden">
+                            <div class="p-4 sm:p-6">
+                                <h3 class="text-sm font-bold text-gray-900 dark:text-white mb-4 sm:mb-6 flex items-center">
+                                    <i class="pi pi-info-circle mr-2 text-[#6c5b7b] dark:text-purple-300"></i> Información General
                                 </h3>
                                 
-                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-y-6 sm:gap-y-8 gap-x-6 sm:gap-x-12">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-y-5 gap-x-6 sm:gap-x-10">
                                     <div class="group">
                                         <h4 class="text-[10px] sm:text-xs font-bold text-gray-400 dark:text-zinc-500 uppercase tracking-wider mb-1 sm:mb-2">Cliente</h4>
                                         <div class="flex items-center">
                                             <div class="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-gradient-to-br from-blue-100 to-indigo-100 dark:from-blue-900 dark:to-indigo-900 flex items-center justify-center text-blue-600 dark:text-blue-300 font-bold text-base sm:text-lg mr-2 sm:mr-3">
                                                 {{ quote.client?.name ? quote.client.name.charAt(0) : '?' }}
                                             </div>
-                                            <p class="text-base sm:text-lg font-medium text-gray-900 dark:text-zinc-100">{{ quote.client?.name || 'Sin Cliente' }}</p>
+                                            <p class="text-[15px] font-semibold text-gray-900 dark:text-white">{{ quote.client?.name || 'Sin Cliente' }}</p>
                                         </div>
                                     </div>
                                     
                                     <div>
                                         <h4 class="text-[10px] sm:text-xs font-bold text-gray-400 dark:text-zinc-500 uppercase tracking-wider mb-1 sm:mb-2">Vigencia</h4>
-                                        <p class="text-base sm:text-lg font-medium text-gray-900 dark:text-zinc-100 flex items-center">
+                                        <p class="text-[15px] font-semibold text-gray-900 dark:text-white flex items-center">
                                             <i class="pi pi-calendar mr-2 text-gray-400"></i> {{ formatDate(quote.valid_until) }}
                                         </p>
                                     </div>
                                     
                                     <div>
                                         <h4 class="text-[10px] sm:text-xs font-bold text-gray-400 dark:text-zinc-500 uppercase tracking-wider mb-1 sm:mb-2">Duración Estimada</h4>
-                                        <p class="text-base sm:text-lg font-medium text-gray-900 dark:text-zinc-100 flex items-center">
+                                        <p class="text-[15px] font-semibold text-gray-900 dark:text-white flex items-center">
                                             <i class="pi pi-clock mr-2 text-gray-400"></i> {{ quote.work_days }} días hábiles
                                         </p>
                                     </div>
 
                                      <div>
                                         <h4 class="text-[10px] sm:text-xs font-bold text-gray-400 dark:text-zinc-500 uppercase tracking-wider mb-1 sm:mb-2">Método de Pago</h4>
-                                        <p class="text-base sm:text-lg font-medium text-gray-900 dark:text-zinc-100 flex items-center">
+                                        <p class="text-[15px] font-semibold text-gray-900 dark:text-white flex items-center">
                                             <i class="pi pi-wallet mr-2 text-gray-400"></i> {{ quote.payment_type }}
                                         </p>
                                     </div>
@@ -656,16 +778,16 @@ const getFileInfo = (fileName) => {
 
                                 <div v-if="quote.description" class="mt-8 sm:mt-10 pt-6 sm:pt-8 border-t border-gray-100 dark:border-zinc-800">
                                      <h4 class="text-[10px] sm:text-xs font-bold text-gray-400 dark:text-zinc-500 uppercase tracking-wider mb-3 sm:mb-4">Alcances y Notas</h4>
-                                     <div class="prose prose-blue prose-sm sm:prose-lg max-w-none text-gray-600 dark:text-zinc-300 leading-relaxed break-words whitespace-pre-wrap" v-html="quote.description"></div>
+                                     <div class="prose-sm max-w-none text-gray-600 dark:text-zinc-300 leading-relaxed break-words whitespace-pre-wrap" v-html="quote.description"></div>
                                 </div>
                             </div>
                         </section>
 
                         <!-- Servicios cotizados: qué aceptó y qué dejó fuera el cliente -->
-                        <section v-if="quoteItems.length" class="bg-white dark:bg-zinc-900 rounded-[2rem] shadow-sm border border-gray-100 dark:border-zinc-800 overflow-hidden">
-                            <div class="p-6 sm:p-8">
+                        <section v-if="quoteItems.length" class="bg-white dark:bg-zinc-900 rounded-3xl ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_16px_40px_-28px_rgba(16,24,40,0.3)] overflow-hidden">
+                            <div class="p-4 sm:p-6">
                                 <div class="flex items-center justify-between mb-4">
-                                    <h3 class="text-base sm:text-lg font-bold text-gray-900 dark:text-zinc-100 flex items-center">
+                                    <h3 class="text-sm font-bold text-gray-900 dark:text-white flex items-center">
                                         <i class="pi pi-list mr-2 text-[#6c5b7b] dark:text-purple-300"></i> Servicios Cotizados
                                     </h3>
                                     <span class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">{{ quoteItems.length }} conceptos</span>
@@ -705,9 +827,9 @@ const getFileInfo = (fileName) => {
                         </section>
 
                         <!-- Hilo con el cliente: lo que escribe el equipo se ve en el link público -->
-                        <section class="bg-white dark:bg-zinc-900 rounded-[2rem] shadow-sm border border-gray-100 dark:border-zinc-800 overflow-hidden">
-                            <div class="p-6 sm:p-8">
-                                <h3 class="text-base sm:text-lg font-bold text-gray-900 dark:text-zinc-100 flex items-center">
+                        <section class="bg-white dark:bg-zinc-900 rounded-3xl ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_16px_40px_-28px_rgba(16,24,40,0.3)] overflow-hidden">
+                            <div class="p-4 sm:p-6">
+                                <h3 class="text-sm font-bold text-gray-900 dark:text-white flex items-center">
                                     <i class="pi pi-comments mr-2 text-[#6c5b7b] dark:text-purple-300"></i> Conversación con el cliente
                                 </h3>
                                 <p class="mt-1 text-xs text-gray-500 dark:text-zinc-400">
@@ -752,14 +874,16 @@ const getFileInfo = (fileName) => {
                     </div>
 
                     <!-- Columna Derecha: Finanzas y Acciones -->
-                    <div class="lg:col-span-4 space-y-6">
+                    <div class="space-y-3 sm:space-y-4 xl:col-span-4">
                         
                         <!-- Tarjeta de Finanzas -->
-                        <div class="bg-white dark:bg-zinc-900 rounded-[2rem] shadow-sm border border-gray-100 dark:border-zinc-800 overflow-hidden relative">
+                        <div class="bg-white dark:bg-zinc-900 rounded-3xl ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_16px_40px_-28px_rgba(16,24,40,0.3)] overflow-hidden relative">
                             <div class="absolute top-0 right-0 -mr-16 -mt-16 w-32 h-32 rounded-full bg-blue-50 dark:bg-blue-900/20 blur-2xl pointer-events-none"></div>
 
-                            <div class="p-6">
-                                <h3 class="text-lg font-bold text-gray-900 dark:text-zinc-100 mb-6">Resumen Financiero</h3>
+                            <div class="p-4 sm:p-5">
+                                <h3 class="text-sm font-bold text-gray-900 dark:text-white mb-4 flex items-center">
+                                    <i class="pi pi-chart-pie mr-2 text-[#6c5b7b] dark:text-purple-300"></i> Resumen Financiero
+                                </h3>
                                 
                                 <div class="space-y-4">
                                     <!-- Cuando el cliente aceptó sólo una parte, se muestra la comparación -->
@@ -803,7 +927,7 @@ const getFileInfo = (fileName) => {
                                     <div class="pt-6 mt-2 border-t border-dashed border-gray-200 dark:border-zinc-700">
                                         <div class="flex justify-between items-end">
                                             <span class="text-gray-500 dark:text-zinc-400 text-xs sm:text-sm font-medium uppercase tracking-wide">Total a Pagar</span>
-                                            <span class="text-2xl sm:text-3xl font-extrabold text-blue-600 dark:text-blue-400 tracking-tight">{{ formatCurrency(contractTotal) }}</span>
+                                            <span class="text-2xl sm:text-3xl font-extrabold text-[#6c5b7b] dark:text-purple-300 tracking-tight">{{ formatCurrency(contractTotal) }}</span>
                                         </div>
                                         <div class="flex justify-between items-end mt-2" v-if="totalPaid > 0">
                                             <span class="text-gray-500 dark:text-zinc-400 text-xs sm:text-sm font-medium uppercase tracking-wide">Saldo Restante</span>
@@ -820,10 +944,10 @@ const getFileInfo = (fileName) => {
                         </div>
 
                         <!-- Tarjeta de Historial de Pagos con botón de Agregar -->
-                        <div class="bg-white dark:bg-zinc-900 rounded-[2rem] shadow-sm border border-gray-100 dark:border-zinc-800 p-6">
+                        <div class="bg-white dark:bg-zinc-900 rounded-3xl ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_16px_40px_-28px_rgba(16,24,40,0.3)] p-4 sm:p-5">
                             <div class="flex items-center justify-between mb-4">
-                                <h3 class="text-base sm:text-lg font-bold text-gray-900 dark:text-zinc-100 flex items-center">
-                                    <i class="pi pi-history mr-2 text-emerald-500"></i> Historial de Pagos
+                                <h3 class="text-sm font-bold text-gray-900 dark:text-white flex items-center">
+                                    <i class="pi pi-history mr-2 text-[#6c5b7b] dark:text-purple-300"></i> Historial de Pagos
                                 </h3>
                                 <Button v-if="['Aceptado', 'Pagado'].includes(quote.status)" 
                                     @click="openPaymentDialog" 
@@ -866,9 +990,9 @@ const getFileInfo = (fileName) => {
                         </div>
 
                         <!-- Tarjeta de Archivos / Facturas -->
-                        <div class="bg-white dark:bg-zinc-900 rounded-[2rem] shadow-sm border border-gray-100 dark:border-zinc-800 p-6">
-                            <h3 class="text-base sm:text-lg font-bold text-gray-900 dark:text-zinc-100 mb-4 flex items-center">
-                                <i class="pi pi-paperclip mr-2 text-gray-400"></i> Adjuntos y Facturas
+                        <div class="bg-white dark:bg-zinc-900 rounded-3xl ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_16px_40px_-28px_rgba(16,24,40,0.3)] p-4 sm:p-5">
+                            <h3 class="text-sm font-bold text-gray-900 dark:text-white mb-4 flex items-center">
+                                <i class="pi pi-paperclip mr-2 text-[#6c5b7b] dark:text-purple-300"></i> Adjuntos y Facturas
                             </h3>
 
                             <form @submit.prevent="submitInvoice" class="mb-6 relative group">
@@ -925,7 +1049,6 @@ const getFileInfo = (fileName) => {
                             </div>
                         </div>
 
-                    </div>
                 </div>
             </div>
         </div>

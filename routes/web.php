@@ -13,6 +13,7 @@ use App\Http\Controllers\HostingClientController;
 use App\Http\Controllers\LandingController;
 use App\Http\Controllers\LanguageController;
 use App\Http\Controllers\LegalController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PomodoroController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\PublicQuoteController;
@@ -120,6 +121,17 @@ Route::post('/cotizacion/{quote:public_token}/rechazar', [PublicQuoteController:
     ->middleware('throttle:10,1')->name('quotes.public.reject');
 Route::post('/cotizacion/{quote:public_token}/comentarios', [PublicQuoteController::class, 'comment'])
     ->middleware('throttle:20,1')->name('quotes.public.comment');
+
+// Notificaciones del panel -----------------------------------------------------------------------------------
+// La campana del navbar (junto al modo oscuro) consulta el feed, marca leídas y
+// borra. No hay vista de notificaciones: al dar clic, el aviso lleva a la cotización.
+Route::middleware('auth')->prefix('notificaciones')->name('notifications.')->group(function () {
+    Route::get('/', [NotificationController::class, 'feed'])->name('feed');
+    Route::post('/leer-todas', [NotificationController::class, 'readAll'])->name('read-all');
+    Route::delete('/', [NotificationController::class, 'clear'])->name('clear');
+    Route::patch('/{id}', [NotificationController::class, 'read'])->name('read');
+    Route::delete('/{id}', [NotificationController::class, 'destroy'])->name('destroy');
+});
 
 // Rutas de Proyectos --------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------------------

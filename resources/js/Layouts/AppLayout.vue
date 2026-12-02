@@ -5,6 +5,7 @@ import Banner from '@/Components/Banner.vue';
 import Sidebar from '@/Components/MyComponents/SideBar.vue';
 import MobileSideBar from '@/Components/MyComponents/MobileSideBar.vue';
 import DarkModeSwitch from '@/Components/MyComponents/DarkModeSwitch.vue';
+import NotificationBell from '@/Components/MyComponents/NotificationBell.vue';
 import PomodoroTimer from '@/Components/MyComponents/PomodoroTimer.vue';
 import { usePomodoro } from '@/Composables/usePomodoro';
 
@@ -205,9 +206,10 @@ const switchToTeam = (team) => {
                                </transition>
                             </div>
 
-                            <!-- Lado Derecho: Switch de Modo Oscuro -->
+                            <!-- Lado Derecho: Notificaciones + Switch de Modo Oscuro -->
                             <!-- El gap-3 se mantiene, pero al estar pegado a la derecha por 'justify-between' y el 'pr-2' del nav, queda alineado -->
                             <div class="flex items-center gap-3">
+                                <NotificationBell />
                                 <DarkModeSwitch v-model="isDarkMode" />
                             </div>
                         </div>
