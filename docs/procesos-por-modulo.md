@@ -31,8 +31,9 @@ marca explícitamente como hueco.
 
 Roles: `admin` y `operador` (ver `operacion.md` §6). El menú lateral
 (`resources/js/Layouts/AppLayout.vue`) agrupa: Dashboard, CRM (Clientes,
-Cotizaciones), PMS (Proyectos), RRHH (Usuarios, Auditoría), Hostings, Recursos
-Web, Eventos, Métricas de Visitas y TPSP.
+Cotizaciones), PMS (Proyectos), Usuarios, Hostings, Recursos Web, Eventos,
+Métricas de Visitas y TPSP. La bitácora de auditoría sigue disponible para
+`admin` en `/admin/audit`, pero ya no tiene entrada en el menú.
 
 ---
 
@@ -878,11 +879,20 @@ puede tocar una orden ya `Completado`/`Cancelado`).
    (`TpspInventoryMovementController::store`): 🤖 en una transacción crea el
    movimiento y actualiza el stock (`increment` si `quantity > 0`, `decrement` si
    es negativa); si falla el stock, no se crea el movimiento.
-6. 🤖 Las ventas (`type=Venta`) exigen `unit_price` y `total_price`.
-7. 👤 `movements`/`index` permiten consultar el historial por producto y filtrar
+6. 👤 `requirements` (`GET /tpsp/products/{product}/requirements?quantity=N`)
+   🤖 compara la receta del kit contra el `stock` y devuelve, por componente,
+   `required_total`, `shortage` y `max_units` (kits que alcanzan).
+7. 👤 `supply` (`POST /tpsp/inventory/supply`) es la **entrada rápida** de
+   inventario del modal de órdenes: recibe `items[]` (`product_id`, `quantity`),
+   un `type` opcional (`Entrada de material` por defecto, o `Compra`/`Ajuste`) y
+   `kit_product_id`. 🤖 en una transacción bloquea cada producto con
+   `lockForUpdate`, sube el `stock` y crea el movimiento con
+   `reference_type = App\Models\tpspProduct`.
+8. 🤖 Las ventas (`type=Venta`) exigen `unit_price` y `total_price`.
+9. 👤 `movements`/`index` permiten consultar el historial por producto y filtrar
    por tipo.
-8. 👤 `publicInventory` y `publicSalesHistory` exponen (sin autenticación) los
-   productos `is_public` y las ventas, para la vista pública de producción.
+10. 👤 `publicInventory` y `publicSalesHistory` exponen (sin autenticación) los
+    productos `is_public` y las ventas, para la vista pública de producción.
 
 **Qué está automatizado.** Actualización de stock ligada al movimiento dentro de
 una transacción; folio y validaciones de importes; bloqueo de devoluciones sobre
@@ -903,7 +913,8 @@ cada kit, decidir precios, conciliar el inventario físico contra el sistema.
   `tpspProductionOrder` aunque no exista orden asociada: quedan referencias
   huérfanas y el filtro por producto/orden pierde sentido.
 - ⚠️ No hay **inventario físico / conteo cíclico** ni alerta de stock mínimo: los
-  negativos solo se avisan al producir, no al vender ni al consultar.
+  negativos se avisan al crear la orden (el modal de producción ya muestra los
+  faltantes antes de guardar), pero nada avisa al vender ni al consultar.
 - ⚠️ `tpspProduct`, `tpspKitComponent`, `tpspProductionOrder` y
   `tpspInventoryMovement` **no están auditados** y todos usan `$guarded = []`:
   cualquier columna es asignable en masa.
@@ -915,57 +926,80 @@ cada kit, decidir precios, conciliar el inventario físico contra el sistema.
 
 1. 👤 *TPSP → Órdenes → Nueva*: `store` pide kit, `quantity_requested`,
    `due_date` y notas. 🤖 genera `order_number` y nace `Pendiente`.
-2. 🤖 Si el producto es kit, **descuenta de inmediato** los componentes
+2. 👤 Mientras se captura, `ProductionOrderModal.vue` monta
+   `KitRequirementsPanel.vue`: 🤖 consulta `requirements` con el kit y la
+   cantidad y **avisa al instante** qué componentes no alcanzan (`stock` vs
+   `required_total`), incluidos los kits que sí se podrían producir.
+3. 👤 Si falta material, ese mismo panel permite capturar cuánto entra y
+   registrarlo con `supply` como `Entrada de material` ligada al kit: 🤖 repone
+   el `stock` sin salir a *Productos* y el panel se refresca solo. Es opcional:
+   la orden se puede crear igual y quedar en negativo con sus advertencias.
+4. 🤖 Si el producto es kit, `store` **descuenta de inmediato** los componentes
    (`quantity_required × cantidad`) y crea un movimiento `Consumo_Produccion`
    por cada uno, permitiendo stock negativo y devolviendo advertencias
    (`warnings`) cuando algún componente queda en negativo.
-3. 👤 `update` corrige cantidad solicitada, fecha y notas. 🤖 ajusta el inventario
-   por el **delta** (si aumenta, consume más; si baja, devuelve) y bloquea
-   reducir por debajo de lo ya producido.
-4. 👤 `addProgress` registra unidades terminadas: 🤖 valida el tope, sube
+5. 👤 `update` corrige cantidad solicitada, fecha y notas — y también
+   `quantity_produced` cuando la orden ya tenía producción registrada. 🤖 ajusta
+   el inventario por el **delta** (si aumenta, consume más; si baja, devuelve),
+   sincroniza el stock del kit si se corrige lo producido y, si se intenta bajar
+   la meta por debajo de lo ya producido **sin** mandar `quantity_produced`,
+   responde `422` con `requires_production_adjustment` para que el modal pida el
+   ajuste en vez de obligar a borrar la orden. El panel de materiales solo pide el
+   faltante del aumento, no de toda la orden.
+6. 👤 `addProgress` registra unidades terminadas: 🤖 valida el tope, sube
    `quantity_produced`, crea movimiento `Entrada_Produccion`, incrementa el
    `stock` del kit y pasa la orden a `En Progreso` si estaba `Pendiente`.
-5. 👤 `deliverOrder` registra la entrega: 🤖 valida que no se entregue más de lo
+7. 👤 `deliverOrder` registra la entrega: 🤖 valida que no se entregue más de lo
    producido, crea movimiento `Venta` (con `unit_price`, `total_price`,
    `amount_paid = 0` y `created_at = delivery_date`), baja el stock del kit y
    suma `quantity_delivered`. Cuando lo entregado alcanza lo solicitado, la orden
-   pasa a **`Completado`**.
-6. 👤 El cobro de cada entrega se captura aparte con
-   `updateDeliveryPayment` (`amount_paid`, `payment_date`) sobre el movimiento de
-   venta.
-7. 👤 `updateStatus` solo permite pasar a `En Progreso` o `Cancelado` (y **no
-   devuelve materiales**: cancelar no revierte el consumo). 🤖 `destroy`, que solo
-   se permite si no hay producción ni entregas, sí reintegra al inventario todos
-   los componentes de la receta (`quantity_required × quantity_requested`) con un
-   movimiento `Ajuste` y luego borra la orden.
+   pasa a **`Completado`**. Devuelve el `delivery_id` recién creado.
+8. 👤 `storePayment` registra abonos **múltiples** por entrega: 🤖 valida que el
+   monto no exceda el saldo (`total_price − amount_paid`), guarda el abono en
+   `tpsp_delivery_payments` (monto, fecha, método, nota) y recalcula
+   `amount_paid` como la suma de la bitácora. `destroyPayment` elimina un abono y
+   vuelve a recalcular el acumulado.
+9. 👤 `summary` entrega en una sola llamada lo que necesita el modal *Gestionar*:
+   avance (`requested`, `produced`, `delivered`, pendientes), entregas con su
+   `balance`, `legacy_paid` (abonos anteriores a la bitácora) y totales
+   vendido/pagado/saldo. `ProductionOrderManagerModal.vue` lo usa para registrar
+   producción → entrega → cobro en **un solo guardado** y para ver el historial
+   con el desglose de abonos y el botón de eliminar cada uno.
+10. 👤 `updateStatus` solo permite pasar a `En Progreso` o `Cancelado` (y **no
+    devuelve materiales**: cancelar no revierte el consumo). 🤖 `destroy`, que solo
+    se permite si no hay producción ni entregas, sí reintegra al inventario todos
+    los componentes de la receta (`quantity_required × quantity_requested`) con un
+    movimiento `Ajuste` y luego borra la orden.
 
-**Qué está automatizado.** Folio; consumo y devolución de componentes por delta;
-entradas de producción y ventas como movimientos; tope de producción/entrega;
-cambio de estado por avance; devolución de materiales al **eliminar** una orden
-sin avance.
+**Qué está automatizado.** Folio; aviso previo de faltantes de material y entrada
+rápida de inventario desde la propia orden; consumo y devolución de componentes
+por delta; corrección de la producción ya registrada sin borrar la orden; entradas
+de producción y ventas como movimientos; tope de producción/entrega; cambio de
+estado por avance; abonos múltiples con tope de saldo y recálculo automático del
+pagado; totales vendido/pagado/saldo por orden; devolución de materiales al
+**eliminar** una orden sin avance; bloqueo del doble envío del modal cuando la
+orden ya se creó y solo quedan alertas por leer.
 
 **Qué sigue manual.** Planear la orden, reportar avance, decidir precios de
-venta, registrar cobros, perseguir saldos, cancelar.
+venta, perseguir saldos, cancelar, devolver materiales a mano cuando se cancela.
 
 **Huecos y oportunidades**
 
 - ⚠️ **Cancelar no devuelve materiales**: `updateStatus = Cancelado` solo cambia
   la etiqueta y deja el consumo hecho; solo se recupera eliminando la orden
   (y solo si no hay producción ni entregas).
-- ⚠️ **No hay cobranza**: la venta nace con `amount_paid = 0` y nada avisa del
-  saldo pendiente (`total_price − amount_paid`); no hay estado
-  `Pagado`/`Parcial` ni recordatorio al cliente.
+- ⚠️ Los abonos ya se registran y suman, pero **nada avisa al cliente** del saldo
+  pendiente: no hay recordatorio, estado de cuenta ni cobranza automática.
 - ⚠️ El consumo de materiales ocurre **al crear** la orden, no al producir:
   cancelar o reprogramar obliga a ajustes manuales y el inventario refleja
   consumo de cosas que aún no se fabrican.
 - ⚠️ Sin alerta de orden vencida (`due_date`), de orden detenida en
   `Pendiente`/`En Progreso` ni de kit sin componentes.
 - ⚠️ Sin merma, scrap ni control de calidad: lo producido siempre entra completo.
-- ⚠️ Sin trazabilidad de quién produjo/entregó/cobró (no auditado).
+- ⚠️ Sin trazabilidad de quién produjo/entregó/cobró (la bitácora de abonos no se
+  audita con usuario).
 - ⚠️ Las entregas parciales no generan documento (remisión/factura) ni se ligan
   al cliente del CRM: la venta TPSP no sabe a quién se le vendió.
-- ⚠️ `amount_paid` se actualiza sin validar contra `total_price` (se puede pagar
-  de más sin aviso).
 
 ---
 

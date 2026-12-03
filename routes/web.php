@@ -203,6 +203,16 @@ Route::middleware([
     // Esta es la ruta que carga tu TpspIndex.vue
     Route::get('/', [TpspDashboardController::class, 'index'])->name('index');
 
+    // Atajo de inventario para órdenes de producción:
+    // 1) requirements: cuánto material pide el kit vs. el stock actual (aviso automático).
+    // 2) supply: registra la entrada de material sin salir del modal de la orden.
+    // Van antes del resource de products para que no las capture products.show.
+    Route::get('products/{product}/requirements', [TpspProductController::class, 'requirements'])
+        ->name('products.requirements');
+
+    Route::post('inventory/supply', [TpspProductController::class, 'supply'])
+        ->name('inventory.supply');
+
     // CRUD de Productos (Materiales y Kits)
     // /produccion/products
     // Los productos se crean y editan desde modales en Tpsp/ProductsTab.vue,
@@ -238,6 +248,18 @@ Route::middleware([
     Route::get('production-orders/{id}/deliveries', [TpspProductionOrderController::class, 'deliveries'])
         ->name('production-orders.deliveries');
 
+    // Resumen completo de una orden (avance + entregas + desglose de abonos).
+    // Lo consume el modal único "Gestionar orden".
+    Route::get('production-orders/{order}/summary', [TpspProductionOrderController::class, 'summary'])
+        ->name('production-orders.summary');
+
+    // Abonos por entrega: se pueden registrar varios y eliminar si hubo un error.
+    Route::post('production-orders/deliveries/{delivery}/payments', [TpspProductionOrderController::class, 'storePayment'])
+        ->name('production-orders.payments.store');
+
+    Route::delete('production-orders/deliveries/{delivery}/payments/{payment}', [TpspProductionOrderController::class, 'destroyPayment'])
+        ->name('production-orders.payments.destroy');
+
     // Log de Movimientos de Inventario (Solo ver y crear ajustes)
     // /produccion/inventory-movements
     // index y store se consumen vía axios desde Tpsp/MovementsTab.vue.
@@ -260,14 +282,17 @@ Route::get('/public-sales-movements', [TpspInventoryMovementController::class, '
     ->name('tpsp.public.sales-history');
 // Endpoints de back-office del módulo TPSP. Vivian fuera del grupo protegido
 // (sin autenticación) bajo un comentario de "rutas públicas", pero los consumen
-// Tpsp/ProductsTab.vue, TPSP/StockAdjustmentModal.vue y
-// TPSP/ProductionPaymentModal.vue siempre desde el back-office. Las rutas
-// realmente públicas son /public/inventario y /public-sales-movements.
+// Tpsp/ProductsTab.vue y TPSP/StockAdjustmentModal.vue siempre desde el
+// back-office. Las rutas realmente públicas son /public/inventario y
+// /public-sales-movements.
 Route::middleware([
     'auth:sanctum',
     config('jetstream.auth_session'),
     'verified',
 ])->group(function () {
+    // Endpoint legado de cobro directo sobre `amount_paid`. El flujo actual usa
+    // production-orders/deliveries/{delivery}/payments (bitácora de abonos); se
+    // conserva para no romper integraciones que ya lo llamaban.
     Route::put('/tpsp/production-orders/deliveries/{deliveryId}/pay', [TpspProductionOrderController::class, 'updateDeliveryPayment'])
         ->name('tpsp.production-orders.deliveries.pay');
 
