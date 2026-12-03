@@ -44,4 +44,12 @@ class tpspInventoryMovement extends Model
     {
         return $this->morphTo();
     }
+
+    /**
+     * Abonos registrados sobre esta entrega (solo aplica a movimientos tipo Venta).
+     */
+    public function payments()
+    {
+        return $this->hasMany(tpspDeliveryPayment::class, 'tpsp_inventory_movement_id');
+    }
 }

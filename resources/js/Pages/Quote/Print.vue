@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { Link, Head } from '@inertiajs/vue3';
 import Button from 'primevue/button';
 import QuotePreview from '@/Components/QuotePreview.vue';
@@ -14,6 +14,27 @@ const props = defineProps({
 
 // --- CURRENCY TOGGLE (Local State) ---
 const currencyView = ref('MXN');
+
+const items = computed(() => props.quote.items || []);
+
+/**
+ * Servicios que el cliente dejó fuera (sólo tiene sentido cuando ya aceptó).
+ * Es el mismo criterio que usa `QuotePreview` cuando no recibe una selección.
+ */
+const excludedCount = computed(() =>
+    Boolean(props.quote.accepted_at)
+        ? items.value.filter((item) => !item.is_required && !item.is_selected).length
+        : 0,
+);
+
+/** Sólo escondemos si queda algo autorizado en el documento. */
+const canHide = computed(() => excludedCount.value > 0 && excludedCount.value < items.value.length);
+
+/**
+ * El documento se imprime limpio por defecto: sólo lo que el cliente autorizó.
+ * El ojo de la barra vuelve a mostrar los servicios que dejó fuera.
+ */
+const hideExcluded = ref(true);
 
 const printQuote = () => {
     window.print();
@@ -37,8 +58,20 @@ const printQuote = () => {
                     <button @click="currencyView = 'USD'" :class="['px-3 py-1 text-xs font-bold rounded-md transition-colors', currencyView === 'USD' ? 'bg-white shadow text-blue-600' : 'text-gray-500 hover:text-gray-700']">USD</button>
                 </div>
             </div>
-            
-            <Button @click="printQuote" label="Imprimir Documento" icon="pi pi-print" severity="contrast" class="!rounded-lg" size="small" />
+
+            <div class="flex items-center gap-2">
+                <!-- Muestra u oculta los servicios que el cliente no autorizó -->
+                <Button v-if="canHide"
+                    v-tooltip.top="hideExcluded
+                        ? 'Volver a mostrar los servicios que el cliente no quiso'
+                        : 'Ocultarlos del documento para imprimirlo limpio'"
+                    :label="(hideExcluded ? 'Mostrar' : 'Ocultar') + ' (' + excludedCount + ')'"
+                    :icon="hideExcluded ? 'pi pi-eye' : 'pi pi-eye-slash'"
+                    severity="secondary" outlined size="small" class="!rounded-lg dark:!text-zinc-300"
+                    :aria-pressed="!hideExcluded" @click="hideExcluded = !hideExcluded" />
+
+                <Button @click="printQuote" label="Imprimir Documento" icon="pi pi-print" severity="contrast" class="!rounded-lg" size="small" />
+            </div>
         </div>
 
         <!-- Contenedor estricto para impresión -->
@@ -49,6 +82,7 @@ const printQuote = () => {
                 :quoteId="quote.id" 
                 :createdAt="quote.created_at" 
                 :currency="currencyView" 
+                :hideExcluded="canHide && hideExcluded"
             />
         </div>
 
@@ -71,22 +105,23 @@ const printQuote = () => {
     hyphens: none !important; /* Desactiva los guiones automáticos por si el navegador los pone */
 }
 
-@media print {
-    /* Forzamos a Chrome/Edge a quitar los márgenes de fábrica */
-    @page { 
-        margin: 0 !important; 
-        size: letter portrait; /* o A4 portrait */
-    }
-    
-    body { 
-        background-color: white !important; 
-        -webkit-print-color-adjust: exact !important; 
-        print-color-adjust: exact !important; 
-        margin: 0 !important;
-        padding: 0 !important;
-    }
+    @media print {
+        /* Forzamos a Chrome/Edge a quitar los márgenes de fábrica */
+        @page {
+            margin: 0 !important;
+            size: letter portrait; /* o A4 portrait */
+        }
 
-    /* Como quitamos los márgenes físicos del navegador, le agregamos un padding interno 
+        :global(html),
+        :global(body) {
+            background-color: #ffffff !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+
+    /* Como quitamos los márgenes físicos del navegador, le agregamos un padding interno
        para que la tinta no llegue exactamente al ras del papel */
     .print-container {
         padding: 0.5cm 0cm !important;

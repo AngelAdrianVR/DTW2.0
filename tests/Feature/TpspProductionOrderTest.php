@@ -205,4 +205,191 @@ class TpspProductionOrderTest extends TestCase
             'amount_paid' => 0.00,
         ]);
     }
+
+    /** @test */
+    public function requirements_endpoint_reports_shortage_and_max_producible()
+    {
+        [$insumo, $kit] = $this->createBaseKitEnvironment(4, 3);
+
+        $response = $this->getJson("/tpsp/products/{$kit->id}/requirements?quantity=5");
+
+        $response->assertOk();
+        $response->assertJsonPath('is_kit', true);
+        $response->assertJsonPath('has_shortage', true);
+        $response->assertJsonPath('max_producible', 1);
+
+        $component = $response->json('components.0');
+
+        $this->assertSame($insumo->id, $component['product_id']);
+        $this->assertEquals(3, $component['quantity_required']);
+        $this->assertEquals(15, $component['required_total']);
+        $this->assertEquals(4, $component['stock']);
+        $this->assertEquals(11, $component['shortage']);
+    }
+
+    /** @test */
+    public function supply_endpoint_registers_an_inventory_entry_and_unblocks_the_order()
+    {
+        [$insumo, $kit] = $this->createBaseKitEnvironment(0, 3);
+
+        // Cantidades inválidas se rechazan sin tocar el inventario.
+        $this->postJson('/tpsp/inventory/supply', [
+            'items' => [['product_id' => $insumo->id, 'quantity' => 0]],
+        ])->assertStatus(422);
+
+        $response = $this->postJson('/tpsp/inventory/supply', [
+            'items' => [['product_id' => $insumo->id, 'quantity' => 15]],
+            'kit_product_id' => $kit->id,
+        ]);
+
+        $response->assertStatus(201);
+        $this->assertEquals(15, $insumo->fresh()->stock);
+
+        $this->assertDatabaseHas('tpsp_inventory_movements', [
+            'product_id' => $insumo->id,
+            'quantity' => 15,
+            'type' => 'Entrada de material',
+            'reference_id' => $kit->id,
+        ]);
+
+        // Con el material repuesto, la orden se crea sin alertas de negativo.
+        $order = $this->postJson('/tpsp/production-orders', [
+            'product_id' => $kit->id,
+            'quantity_requested' => 5,
+            'due_date' => now()->addDays(3)->format('Y-m-d'),
+        ]);
+
+        $order->assertStatus(201);
+        $order->assertJsonMissingPath('warnings');
+        $this->assertEquals(0, $insumo->fresh()->stock);
+    }
+
+    /** @test */
+    public function update_can_lower_the_requested_quantity_when_the_registered_production_is_corrected()
+    {
+        [$insumo, $kit] = $this->createBaseKitEnvironment(100, 1);
+        $kit->update(['stock' => 5]);
+
+        $order = tpspProductionOrder::create([
+            'product_id' => $kit->id,
+            'quantity_requested' => 10,
+            'quantity_produced' => 5,
+            'quantity_delivered' => 0,
+            'order_number' => 'TPSP-0001',
+            'status' => 'En Progreso',
+        ]);
+
+        $response = $this->putJson("/tpsp/production-orders/{$order->id}", [
+            'quantity_requested' => 6,
+            'quantity_produced' => 3,
+            'due_date' => now()->format('Y-m-d'),
+        ]);
+
+        $response->assertOk();
+
+        $this->assertDatabaseHas('tpsp_production_orders', [
+            'id' => $order->id,
+            'quantity_requested' => 6,
+            'quantity_produced' => 3,
+            'status' => 'En Progreso',
+        ]);
+
+        // Se regresan al inventario los 2 kits que ya no se necesitan...
+        $this->assertEquals(3, $kit->fresh()->stock);
+
+        // ...y los insumos de las 4 unidades que ya no se van a producir.
+        $this->assertEquals(104, $insumo->fresh()->stock);
+
+        $this->assertDatabaseHas('tpsp_inventory_movements', [
+            'product_id' => $kit->id,
+            'quantity' => -2,
+            'type' => 'Ajuste',
+        ]);
+    }
+
+    /** @test */
+    public function update_cannot_leave_less_requested_than_delivered()
+    {
+        [$insumo, $kit] = $this->createBaseKitEnvironment(100, 1);
+
+        $order = tpspProductionOrder::create([
+            'product_id' => $kit->id,
+            'quantity_requested' => 10,
+            'quantity_produced' => 5,
+            'quantity_delivered' => 4,
+            'order_number' => 'TPSP-0001',
+            'status' => 'En Progreso',
+        ]);
+
+        $response = $this->putJson("/tpsp/production-orders/{$order->id}", [
+            'quantity_requested' => 3,
+            'quantity_produced' => 3,
+        ]);
+
+        $response->assertStatus(422);
+        $this->assertStringContainsString('Ya entregaste 4', $response->json('message'));
+    }
+
+    /** @test */
+    public function delivery_payments_support_several_abonos_and_can_be_removed()
+    {
+        [$insumo, $kit] = $this->createBaseKitEnvironment(100, 1);
+        $kit->update(['stock' => 5]);
+
+        $order = tpspProductionOrder::create([
+            'product_id' => $kit->id,
+            'quantity_requested' => 5,
+            'quantity_produced' => 5,
+            'quantity_delivered' => 0,
+            'order_number' => 'TPSP-0001',
+            'status' => 'En Progreso',
+        ]);
+
+        $delivery = $this->postJson("/tpsp/production-orders/{$order->id}/deliver", [
+            'quantity' => 5,
+            'delivery_date' => now()->format('Y-m-d'),
+            'unit_price' => 100,
+        ]);
+
+        $delivery->assertOk();
+        $deliveryId = $delivery->json('delivery_id');
+        $this->assertNotNull($deliveryId);
+
+        $this->postJson("/tpsp/production-orders/deliveries/{$deliveryId}/payments", [
+            'amount' => 200,
+            'method' => 'Efectivo',
+        ])->assertStatus(201);
+
+        $second = $this->postJson("/tpsp/production-orders/deliveries/{$deliveryId}/payments", [
+            'amount' => 300,
+            'method' => 'Transferencia',
+        ])->assertStatus(201);
+
+        $this->assertEquals(500, (float) $second->json('amount_paid'));
+        $this->assertEquals(0, (float) $second->json('balance'));
+
+        // Un abono mayor al saldo pendiente se rechaza.
+        $this->postJson("/tpsp/production-orders/deliveries/{$deliveryId}/payments", [
+            'amount' => 10,
+        ])->assertStatus(422);
+
+        $summary = $this->getJson("/tpsp/production-orders/{$order->id}/summary");
+        $summary->assertOk();
+        $this->assertEquals(500, (float) $summary->json('totals.total_sold'));
+        $this->assertEquals(500, (float) $summary->json('totals.total_paid'));
+        $this->assertEquals(0, (float) $summary->json('totals.balance'));
+        $this->assertCount(2, $summary->json('deliveries.0.payments'));
+
+        // Se puede deshacer un abono capturado por error.
+        $paymentId = $summary->json('deliveries.0.payments.0.id');
+
+        $undo = $this->deleteJson("/tpsp/production-orders/deliveries/{$deliveryId}/payments/{$paymentId}");
+        $undo->assertOk();
+        $this->assertEquals(300, (float) $undo->json('amount_paid'));
+
+        $this->assertDatabaseHas('tpsp_inventory_movements', [
+            'id' => $deliveryId,
+            'amount_paid' => 300,
+        ]);
+    }
 }
