@@ -3,13 +3,12 @@
  * Formulario compartido de cotizaciones.
  *
  * Lo usan `Quote/Create.vue` y `Quote/Edit.vue` para que las dos pantallas se
- * lean igual: mismas secciones, mismos anchos y el mismo resumen de dinero.
+ * lean igual: mismas secciones, mismos anchos y los mismos pasos.
  *
  * El formulario (`useForm`) vive en la página y se pasa como prop; aquí sólo se
- * pinta y se calculan los totales con `quoteMoney`, la misma aritmética que usa
- * el servidor en `QuoteTotalsService`.
+ * pinta. Los importes se muestran en la vista previa con la moneda elegida.
  */
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Link } from '@inertiajs/vue3';
 import Editor from 'primevue/editor';
 import Dropdown from 'primevue/dropdown';
@@ -20,17 +19,8 @@ import Button from 'primevue/button';
 import Checkbox from 'primevue/checkbox';
 import Tooltip from 'primevue/tooltip';
 import QuoteItemsEditor from '@/Components/QuoteItemsEditor.vue';
-import {
-    IVA_RATE,
-    finalAmountFor,
-    formatCurrency,
-    isIncluded,
-    isrRetentionFor,
-    itemsTotal,
-    round2,
-    subtotalFor,
-    toNumber,
-} from '@/utils/quoteMoney';
+import BankAccountsModal from '@/Components/BankAccountsModal.vue';
+import { isIncluded } from '@/utils/quoteMoney';
 
 const props = defineProps({
     form: { type: Object, required: true },
@@ -38,7 +28,10 @@ const props = defineProps({
     mode: { type: String, default: 'create' },
     quote: { type: Object, default: null },
     showSelection: { type: Boolean, default: false },
+    bankAccounts: { type: Array, default: () => [] },
 });
+
+const emit = defineEmits(['update:bankAccounts']);
 
 const isEdit = computed(() => props.mode === 'edit');
 
@@ -48,41 +41,54 @@ const vTooltip = Tooltip;
 // `services`: el monto sale de los conceptos. `global`: un monto único.
 const isServices = computed(() => props.form.pricing_mode === 'services');
 
-// Ya aceptada, la base contractual son los conceptos marcados (igual que
-// `Quote::contractBase()` en el servidor); si no, todos los conceptos.
-const itemsAmount = computed(() => itemsTotal(props.form.items, { onlySelected: props.showSelection }));
+// «Sin costo» no cuenta como servicio con precio (sólo alimenta el contador).
 const billableCount = computed(() => (props.form.items || []).filter((item) => !isIncluded(item)).length);
-
-const baseAmount = computed(() =>
-    isServices.value ? itemsAmount.value : toNumber(props.form.amount),
-);
-const netAmount = computed(() => subtotalFor(baseAmount.value, props.form.percentage_discount));
-const discountAmount = computed(() => round2(baseAmount.value - netAmount.value));
-const ivaAmount = computed(() =>
-    props.form.needs_invoice ? round2(netAmount.value * IVA_RATE) : 0,
-);
 
 const selectedClient = computed(
     () => props.clients.find((client) => client.id === props.form.client_id) || null,
 );
 
-// La retención sólo aplica a persona moral con factura, igual que en el servidor.
-const retentionAmount = computed(() => {
-    if (!props.form.needs_invoice || selectedClient.value?.regimen_fiscal !== 'persona_moral') {
-        return 0;
+// Cuenta bancaria marcada para imprimir. El catálogo se administra en el modal.
+const bankModalVisible = ref(false);
+const selectedBankAccount = computed(
+    () => props.bankAccounts.find((account) => String(account.id) === String(props.form.bank_account_id)) || null,
+);
+
+/**
+ * Al activar «Datos bancarios» se elige la primera cuenta disponible para que
+ * la cotización nunca quede con la casilla marcada y sin datos que imprimir.
+ * También corrige el caso de una cuenta que ya no existe.
+ */
+const ensureBankAccount = () => {
+    if (! props.form.show_bank_info) return;
+
+    const exists = props.bankAccounts.some(
+        (account) => String(account.id) === String(props.form.bank_account_id),
+    );
+
+    if (! exists) {
+        props.form.bank_account_id = props.bankAccounts[0]?.id ?? null;
     }
+};
 
-    return isrRetentionFor(baseAmount.value, props.form.percentage_discount);
-});
+/**
+ * El modal puede crear, editar o borrar cuentas. Se actualiza la lista del
+ * formulario (y por tanto la vista previa) sin recargar la cotización.
+ */
+const onBankAccountsUpdated = (accounts) => {
+    emit('update:bankAccounts', accounts);
 
-const totalEstimated = computed(() =>
-    finalAmountFor({
-        base: baseAmount.value,
-        discount: props.form.percentage_discount,
-        needsInvoice: props.form.needs_invoice,
-        isrRetention: retentionAmount.value,
-        appliesRetention: retentionAmount.value > 0,
-    }),
+    if (! accounts.some((account) => String(account.id) === String(props.form.bank_account_id))) {
+        props.form.bank_account_id = accounts[0]?.id ?? null;
+    }
+};
+
+// Si el usuario activa la casilla o el catálogo termina de cargar, la cuenta
+// queda elegida sin obligarlo a abrir el modal.
+watch(
+    () => [props.form.show_bank_info, props.bankAccounts.length],
+    () => ensureBankAccount(),
+    { immediate: true },
 );
 
 const switchPricingMode = (mode) => {
@@ -92,7 +98,7 @@ const switchPricingMode = (mode) => {
 
     if (mode === 'services' && (props.form.items || []).length === 0) {
         props.form.items = [
-            { name: '', description: '', quantity: 1, unit_price: null, is_selected: true, is_required: false },
+            { name: '', description: '', quantity: 1, unit_price: null, is_included: false, is_selected: true, is_required: false },
         ];
     }
 };
@@ -105,8 +111,8 @@ const paymentOptions = ref([
 </script>
 
 <template>
-    <div class="apple-form min-w-0 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6 lg:p-8 dark:border-zinc-800 dark:bg-zinc-900">
-        <header class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 pb-5 dark:border-zinc-800">
+    <div class="apple-form min-w-0 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-5 lg:p-6 dark:border-zinc-800 dark:bg-zinc-900">
+        <header class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 pb-4 dark:border-zinc-800">
             <div class="min-w-0">
                 <h1 class="text-xl font-semibold tracking-tight text-gray-900 sm:text-2xl dark:text-zinc-100">
                     {{ isEdit ? 'Editar cotización' : 'Nueva cotización' }}
@@ -123,10 +129,10 @@ const paymentOptions = ref([
             </span>
         </header>
 
-        <div class="mt-6 space-y-7">
+        <div class="mt-5 space-y-4">
             <!-- 1 · Cliente y proyecto -->
-            <section class="border-t border-gray-100 pt-6 first:border-t-0 first:pt-0 dark:border-zinc-800">
-                <div class="mb-4 flex items-start gap-3">
+            <section class="border-t border-gray-100 pt-4 first:border-t-0 first:pt-0 dark:border-zinc-800">
+                <div class="mb-3 flex items-start gap-3">
                     <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#6c5b7b]/10 text-[11px] font-bold text-[#6c5b7b] dark:bg-purple-400/10 dark:text-purple-300">1</span>
                     <div class="min-w-0">
                         <h2 class="text-sm font-semibold text-gray-900 dark:text-zinc-100">Cliente y proyecto</h2>
@@ -134,8 +140,8 @@ const paymentOptions = ref([
                     </div>
                 </div>
 
-                <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <div class="flex min-w-0 flex-col gap-1.5">
+                <div class="grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-2">
+                    <div class="flex min-w-0 flex-col gap-1">
                         <label for="client" class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Cliente <span class="text-red-500">*</span></label>
                         <Dropdown inputId="client" v-model="form.client_id" :options="clients" optionLabel="name"
                             optionValue="id" placeholder="Buscar cliente..." class="w-full"
@@ -150,7 +156,7 @@ const paymentOptions = ref([
                         <small v-if="form.errors.client_id" class="p-error">{{ form.errors.client_id }}</small>
                     </div>
 
-                    <div class="flex min-w-0 flex-col gap-1.5">
+                    <div class="flex min-w-0 flex-col gap-1">
                         <label for="title" class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Título del proyecto <span class="text-red-500">*</span></label>
                         <InputText id="title" v-model="form.title" class="w-full" :class="{ 'p-invalid': form.errors.title }"
                             placeholder="Ej: Rediseño de sitio web" />
@@ -159,13 +165,52 @@ const paymentOptions = ref([
                 </div>
             </section>
 
-            <!-- 2 · Cómo se cobra -->
-            <section class="border-t border-gray-100 pt-6 dark:border-zinc-800">
-                <div class="mb-4 flex items-start gap-3">
+            <!-- 2 · Entrega -->
+            <section class="border-t border-gray-100 pt-4 dark:border-zinc-800">
+                <div class="mb-3 flex items-start gap-3">
                     <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#6c5b7b]/10 text-[11px] font-bold text-[#6c5b7b] dark:bg-purple-400/10 dark:text-purple-300">2</span>
                     <div class="min-w-0">
+                        <h2 class="text-sm font-semibold text-gray-900 dark:text-zinc-100">Entrega</h2>
+                        <p class="text-[11px] text-gray-400 dark:text-zinc-500">Cuándo se entrega y cuánto trabajo implica.</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <div class="flex min-w-0 flex-col gap-1">
+                        <label for="work_days" class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Días de entrega <span class="text-red-500">*</span></label>
+                        <InputNumber inputId="work_days" v-model="form.work_days" :min="1" suffix=" días" class="w-full"
+                            :class="{ 'p-invalid': form.errors.work_days }" placeholder="Ej: 15" />
+                        <small v-if="form.errors.work_days" class="p-error">{{ form.errors.work_days }}</small>
+                    </div>
+
+                    <div class="flex min-w-0 flex-col gap-1">
+                        <label for="budgeted_hours" class="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+                            <span>Horas presup.</span>
+                            <span class="font-normal normal-case text-gray-400">Interno</span>
+                        </label>
+                        <InputNumber inputId="budgeted_hours" v-model="form.budgeted_hours" :min="1" suffix=" hrs" class="w-full"
+                            :class="{ 'p-invalid': form.errors.budgeted_hours }" placeholder="Ej: 40" />
+                        <small class="text-[10px] text-gray-400">No se imprime en la cotización.</small>
+                        <small v-if="form.errors.budgeted_hours" class="p-error">{{ form.errors.budgeted_hours }}</small>
+                    </div>
+
+                    <div class="flex min-w-0 flex-col gap-1">
+                        <label for="valid_until" class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Vigencia <span class="text-red-500">*</span></label>
+                        <DatePicker inputId="valid_until" v-model="form.valid_until" dateFormat="dd/mm/yy" class="w-full"
+                            :class="{ 'p-invalid': form.errors.valid_until }" />
+                        <small class="text-[10px] text-gray-400">Fecha límite para aceptar el precio.</small>
+                        <small v-if="form.errors.valid_until" class="p-error">{{ form.errors.valid_until }}</small>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3 · Cómo se cobra -->
+            <section class="border-t border-gray-100 pt-4 dark:border-zinc-800">
+                <div class="mb-3 flex items-start gap-3">
+                    <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#6c5b7b]/10 text-[11px] font-bold text-[#6c5b7b] dark:bg-purple-400/10 dark:text-purple-300">3</span>
+                    <div class="min-w-0">
                         <h2 class="text-sm font-semibold text-gray-900 dark:text-zinc-100">Cómo se cobra</h2>
-                        <p class="text-[11px] text-gray-400 dark:text-zinc-500">Elige entre desglosar servicios o cobrar un monto único.</p>
+                        <p class="text-[11px] text-gray-400 dark:text-zinc-500">Elige el modo de cobro, el descuento y las condiciones de pago.</p>
                     </div>
                 </div>
 
@@ -193,32 +238,31 @@ const paymentOptions = ref([
                         </span>
                     </button>
                 </div>
-                <!-- SECCION_2_B -->
-                <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    <div class="flex min-w-0 flex-col gap-1.5">
-                        <label for="amount" class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-                            Monto MXN <span v-if="!isServices" class="text-red-500">*</span>
-                        </label>
-                        <InputNumber v-if="!isServices" inputId="amount" v-model="form.amount" mode="currency" currency="MXN"
-                            locale="es-MX" class="w-full" :class="{ 'p-invalid': form.errors.amount }" placeholder="$0.00" />
-                        <div v-else class="field-static">{{ formatCurrency(itemsAmount) }}</div>
-                        <small v-if="!isServices" class="text-[10px] leading-snug text-gray-400">Sin IVA.</small>
-                        <small v-else class="text-[10px] leading-snug text-gray-400">Se calcula con los servicios de abajo.</small>
-                        <small v-if="form.errors.amount" class="p-error">{{ form.errors.amount }}</small>
-                    </div>
+                <div class="mt-3 grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+                    <template v-if="!isServices">
+                        <div class="flex min-w-0 flex-col gap-1">
+                            <label for="amount" class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+                                Monto MXN <span class="text-red-500">*</span>
+                            </label>
+                            <InputNumber inputId="amount" v-model="form.amount" mode="currency" currency="MXN"
+                                locale="es-MX" class="w-full" :class="{ 'p-invalid': form.errors.amount }" placeholder="$0.00" />
+                            <small class="text-[10px] leading-snug text-gray-400">Sin IVA.</small>
+                            <small v-if="form.errors.amount" class="p-error">{{ form.errors.amount }}</small>
+                        </div>
 
-                    <div class="flex min-w-0 flex-col gap-1.5">
-                        <label for="amount_usd" class="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-                            <span>Monto USD</span>
-                            <span class="font-normal normal-case text-gray-400">Opcional</span>
-                        </label>
-                        <InputNumber inputId="amount_usd" v-model="form.amount_usd" mode="currency" currency="USD" locale="en-US"
-                            class="w-full" :class="{ 'p-invalid': form.errors.amount_usd }" placeholder="$0.00" />
-                        <small class="text-[10px] leading-snug text-gray-400">Referencia para clientes en dólares.</small>
-                        <small v-if="form.errors.amount_usd" class="p-error">{{ form.errors.amount_usd }}</small>
-                    </div>
+                        <div class="flex min-w-0 flex-col gap-1">
+                            <label for="amount_usd" class="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+                                <span>Monto USD</span>
+                                <span class="font-normal normal-case text-gray-400">Opcional</span>
+                            </label>
+                            <InputNumber inputId="amount_usd" v-model="form.amount_usd" mode="currency" currency="USD" locale="en-US"
+                                class="w-full" :class="{ 'p-invalid': form.errors.amount_usd }" placeholder="$0.00" />
+                            <small class="text-[10px] leading-snug text-gray-400">Referencia para clientes en dólares.</small>
+                            <small v-if="form.errors.amount_usd" class="p-error">{{ form.errors.amount_usd }}</small>
+                        </div>
+                    </template>
 
-                    <div class="flex min-w-0 flex-col gap-1.5">
+                    <div class="flex min-w-0 flex-col gap-1">
                         <label for="percentage_discount" class="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
                             <span>Descuento</span>
                             <span class="font-normal normal-case text-gray-400">0 – 100 %</span>
@@ -228,84 +272,23 @@ const paymentOptions = ref([
                         <small class="text-[10px] leading-snug text-gray-400">Se aplica antes del IVA.</small>
                         <small v-if="form.errors.percentage_discount" class="p-error">{{ form.errors.percentage_discount }}</small>
                     </div>
-                </div>
 
-                <div v-if="baseAmount > 0" class="mt-4 rounded-xl border border-gray-100 bg-gray-50/70 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-800/30">
-                    <dl class="grid grid-cols-2 gap-x-6 gap-y-2 text-[11px] sm:grid-cols-4">
-                        <div>
-                            <dt class="text-gray-400">Subtotal</dt>
-                            <dd class="font-semibold text-gray-800 dark:text-zinc-200">{{ formatCurrency(baseAmount) }}</dd>
-                        </div>
-                        <div v-if="discountAmount > 0">
-                            <dt class="text-gray-400">Descuento {{ form.percentage_discount }}%</dt>
-                            <dd class="font-semibold text-red-600 dark:text-red-400">−{{ formatCurrency(discountAmount) }}</dd>
-                        </div>
-                        <div v-if="ivaAmount > 0">
-                            <dt class="text-gray-400">IVA 16%</dt>
-                            <dd class="font-semibold text-gray-800 dark:text-zinc-200">+{{ formatCurrency(ivaAmount) }}</dd>
-                        </div>
-                        <div v-if="retentionAmount > 0">
-                            <dt class="text-gray-400">Retención ISR</dt>
-                            <dd class="font-semibold text-red-600 dark:text-red-400">−{{ formatCurrency(retentionAmount) }}</dd>
-                        </div>
-                    </dl>
-                    <div class="mt-2 flex items-baseline justify-between gap-3 border-t border-dashed border-gray-200 pt-2 dark:border-zinc-700">
-                        <span class="text-[11px] uppercase tracking-wider text-gray-400">Total estimado</span>
-                        <span class="text-base font-bold text-gray-900 dark:text-zinc-100">{{ formatCurrency(totalEstimated) }}</span>
-                    </div>
-                    <p class="mt-1 text-[10px] leading-snug text-gray-400">El total definitivo se recalcula al guardar con la selección aceptada.</p>
-                </div>
-            </section>
-
-            <!-- 3 · Entrega y condiciones -->
-            <section class="border-t border-gray-100 pt-6 dark:border-zinc-800">
-                <div class="mb-4 flex items-start gap-3">
-                    <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#6c5b7b]/10 text-[11px] font-bold text-[#6c5b7b] dark:bg-purple-400/10 dark:text-purple-300">3</span>
-                    <div class="min-w-0">
-                        <h2 class="text-sm font-semibold text-gray-900 dark:text-zinc-100">Entrega y condiciones</h2>
-                        <p class="text-[11px] text-gray-400 dark:text-zinc-500">Cuándo se entrega, cuánto trabajo implica y cómo se paga.</p>
-                    </div>
-                </div>
-
-                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    <div class="flex min-w-0 flex-col gap-1.5">
-                        <label for="work_days" class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Días de entrega <span class="text-red-500">*</span></label>
-                        <InputNumber inputId="work_days" v-model="form.work_days" :min="1" suffix=" días" class="w-full"
-                            :class="{ 'p-invalid': form.errors.work_days }" placeholder="Ej: 15" />
-                        <small v-if="form.errors.work_days" class="p-error">{{ form.errors.work_days }}</small>
-                    </div>
-
-                    <div class="flex min-w-0 flex-col gap-1.5">
-                        <label for="budgeted_hours" class="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-                            <span>Horas presup.</span>
-                            <span class="font-normal normal-case text-gray-400">Interno</span>
-                        </label>
-                        <InputNumber inputId="budgeted_hours" v-model="form.budgeted_hours" :min="1" suffix=" hrs" class="w-full"
-                            :class="{ 'p-invalid': form.errors.budgeted_hours }" placeholder="Ej: 40" />
-                        <small class="text-[10px] text-gray-400">No se imprime en la cotización.</small>
-                        <small v-if="form.errors.budgeted_hours" class="p-error">{{ form.errors.budgeted_hours }}</small>
-                    </div>
-
-                    <div class="flex min-w-0 flex-col gap-1.5">
-                        <label for="valid_until" class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Vigencia <span class="text-red-500">*</span></label>
-                        <DatePicker inputId="valid_until" v-model="form.valid_until" dateFormat="dd/mm/yy" class="w-full"
-                            :class="{ 'p-invalid': form.errors.valid_until }" />
-                        <small class="text-[10px] text-gray-400">Fecha límite para aceptar el precio.</small>
-                        <small v-if="form.errors.valid_until" class="p-error">{{ form.errors.valid_until }}</small>
-                    </div>
-
-                    <div class="flex min-w-0 flex-col gap-1.5 sm:col-span-2 lg:col-span-3">
+                    <div class="flex min-w-0 flex-col gap-1">
                         <label for="payment_type" class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Condiciones de pago <span class="text-red-500">*</span></label>
                         <Dropdown inputId="payment_type" v-model="form.payment_type" :options="paymentOptions" editable
                             placeholder="Selecciona o escribe..." class="w-full" :class="{ 'p-invalid': form.errors.payment_type }" />
                         <small v-if="form.errors.payment_type" class="p-error">{{ form.errors.payment_type }}</small>
                     </div>
                 </div>
+
+                <p v-if="isServices" class="mt-2 text-[10px] leading-snug text-gray-400">
+                    El monto sale de los servicios del paso 4. Ahí mismo eliges si van en MXN o USD.
+                </p>
             </section>
 
             <!-- 4 · Servicios -->
-            <section class="border-t border-gray-100 pt-6 dark:border-zinc-800">
-                <div class="mb-4 flex items-start gap-3">
+            <section class="border-t border-gray-100 pt-4 dark:border-zinc-800">
+                <div class="mb-3 flex items-start gap-3">
                     <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#6c5b7b]/10 text-[11px] font-bold text-[#6c5b7b] dark:bg-purple-400/10 dark:text-purple-300">4</span>
                     <div class="min-w-0">
                         <h2 class="text-sm font-semibold text-gray-900 dark:text-zinc-100">Servicios</h2>
@@ -320,17 +303,19 @@ const paymentOptions = ref([
                 </div>
 
                 <template v-if="isServices">
-                    <QuoteItemsEditor v-model="form.items" :showSelection="showSelection" :errors="form.errors" />
+                    <QuoteItemsEditor v-model="form.items" :currency="form.currency || 'MXN'"
+                        @update:currency="form.currency = $event"
+                        :showSelection="showSelection" :errors="form.errors" />
                     <small v-if="form.errors.items" class="p-error">{{ form.errors.items }}</small>
                 </template>
 
                 <!-- El texto enriquecido vive dentro de Servicios: es el contenido cuando se cobra un monto global -->
-                <div class="flex min-w-0 flex-col gap-1.5" :class="isServices ? 'mt-5 border-t border-dashed border-gray-200 pt-5 dark:border-zinc-700' : ''">
+                <div class="flex min-w-0 flex-col gap-1" :class="isServices ? 'mt-4 border-t border-dashed border-gray-200 pt-4 dark:border-zinc-700' : ''">
                     <div class="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
                         <span>Alcances y notas</span>
                         <span class="font-normal normal-case text-gray-400">Opcional</span>
                     </div>
-                    <Editor v-model="form.description" editorStyle="height: 220px" :class="{ 'p-invalid': form.errors.description }">
+                    <Editor v-model="form.description" editorStyle="height: 120px" :class="{ 'p-invalid': form.errors.description }">
                         <template #toolbar>
                             <span class="ql-formats">
                                 <select class="ql-header">
@@ -368,14 +353,14 @@ const paymentOptions = ref([
                     <small v-if="!isServices" class="text-[10px] leading-snug text-gray-400">
                         ¿Quieres desglosar el precio servicio por servicio? Cambia a
                         <button type="button" class="font-semibold text-[#6c5b7b] underline-offset-2 hover:underline dark:text-purple-300" @click="switchPricingMode('services')">«Por conceptos»</button>
-                        en el paso 2.
+                        en el paso 3.
                     </small>
                 </div>
             </section>
 
             <!-- 5 · Secciones extra -->
-            <section class="border-t border-gray-100 pt-6 dark:border-zinc-800">
-                <div class="mb-4 flex items-start gap-3">
+            <section class="border-t border-gray-100 pt-4 dark:border-zinc-800">
+                <div class="mb-3 flex items-start gap-3">
                     <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#6c5b7b]/10 text-[11px] font-bold text-[#6c5b7b] dark:bg-purple-400/10 dark:text-purple-300">5</span>
                     <div class="min-w-0">
                         <h2 class="text-sm font-semibold text-gray-900 dark:text-zinc-100">Secciones extra</h2>
@@ -383,7 +368,7 @@ const paymentOptions = ref([
                     </div>
                 </div>
 
-                <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
                     <div class="flex items-center gap-2.5 rounded-lg border border-gray-100 bg-gray-50/60 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-800/30">
                         <Checkbox v-model="form.show_process" inputId="show_process" :binary="true" />
                         <label for="show_process" class="cursor-pointer text-xs font-medium text-gray-700 dark:text-zinc-300">Proceso de trabajo</label>
@@ -391,10 +376,6 @@ const paymentOptions = ref([
                     <div class="flex items-center gap-2.5 rounded-lg border border-gray-100 bg-gray-50/60 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-800/30">
                         <Checkbox v-model="form.show_benefits" inputId="show_benefits" :binary="true" />
                         <label for="show_benefits" class="cursor-pointer text-xs font-medium text-gray-700 dark:text-zinc-300">Beneficios</label>
-                    </div>
-                    <div class="flex items-center gap-2.5 rounded-lg border border-gray-100 bg-gray-50/60 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-800/30">
-                        <Checkbox v-model="form.show_bank_info" inputId="show_bank_info" :binary="true" />
-                        <label for="show_bank_info" class="cursor-pointer text-xs font-medium text-gray-700 dark:text-zinc-300">Datos bancarios</label>
                     </div>
                     <div class="flex items-center gap-2.5 rounded-lg border border-amber-200/70 bg-amber-50/70 px-3 py-2.5 dark:border-amber-500/30 dark:bg-amber-500/10"
                         v-tooltip.top="'Muestra el desglose de IVA y retenciones en la cotización impresa.'">
@@ -406,6 +387,48 @@ const paymentOptions = ref([
                         <Checkbox v-model="form.needs_invoice" inputId="needs_invoice" :binary="true" />
                         <label for="needs_invoice" class="cursor-pointer text-xs font-semibold text-blue-700 dark:text-blue-300">Se factura (+IVA)</label>
                     </div>
+
+                    <div
+                        class="flex min-w-0 items-center gap-2.5 rounded-lg border border-gray-100 bg-gray-50/60 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-800/30"
+                    >
+                        <Checkbox
+                            v-model="form.show_bank_info"
+                            inputId="show_bank_info"
+                            :binary="true"
+                            @change="ensureBankAccount"
+                        />
+                        <div class="min-w-0 flex-1">
+                            <label
+                                for="show_bank_info"
+                                class="cursor-pointer text-xs font-medium text-gray-700 dark:text-zinc-300"
+                                v-tooltip.top="'Imprime banco, beneficiario, cuenta y CLABE en la cotización.'"
+                            >
+                                Datos bancarios
+                            </label>
+                            <p
+                                v-if="form.show_bank_info"
+                                class="truncate text-[10px] leading-tight text-gray-400 dark:text-zinc-500"
+                                :title="selectedBankAccount
+                                    ? `${selectedBankAccount.bank_name} · ${selectedBankAccount.account_holder}`
+                                    : 'Sin cuenta seleccionada'"
+                            >
+                                <template v-if="selectedBankAccount">
+                                    <i class="pi pi-check-circle mr-1 text-[9px] text-emerald-500"></i>{{ selectedBankAccount.bank_name }} · {{ selectedBankAccount.account_holder }}
+                                </template>
+                                <template v-else>Sin cuenta seleccionada</template>
+                            </p>
+                        </div>
+                        <Button
+                            v-if="form.show_bank_info"
+                            :label="selectedBankAccount ? 'Cambiar' : 'Elegir'"
+                            :aria-label="selectedBankAccount ? 'Cambiar cuenta bancaria' : 'Elegir cuenta bancaria'"
+                            size="small"
+                            severity="secondary"
+                            text
+                            class="!h-6 shrink-0 !px-1.5 !text-[10px] font-semibold"
+                            @click="bankModalVisible = true"
+                        />
+                    </div>
                 </div>
             </section>
         </div>
@@ -416,14 +439,18 @@ const paymentOptions = ref([
                 Cancelar y volver
             </Link>
             <div class="flex items-center gap-3">
-                <span v-if="baseAmount > 0" class="text-xs text-gray-500 dark:text-zinc-400">
-                    Total estimado:
-                    <strong class="text-sm font-bold text-gray-900 dark:text-zinc-100">{{ formatCurrency(totalEstimated) }}</strong>
-                </span>
                 <Button type="submit" :label="isEdit ? 'Guardar cambios' : 'Crear cotización'" icon="pi pi-check"
-                    size="small" :loading="form.processing" class="!rounded-xl" />
+                    size="small" :loading="form.processing"
+                    class="!rounded-xl font-medium !text-[var(--primary-text-color)]" />
             </div>
         </footer>
+
+        <BankAccountsModal
+            v-model:visible="bankModalVisible"
+            v-model="form.bank_account_id"
+            :accounts="bankAccounts"
+            @accounts-updated="onBankAccountsUpdated"
+        />
     </div>
 </template>
 

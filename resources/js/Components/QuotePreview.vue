@@ -31,6 +31,8 @@ const props = defineProps({
     currency: { type: String, default: 'MXN' },
     // null = se deduce de data.accepted_at
     accepted: { type: Boolean, default: null },
+    // La vista previa de edición la oculta para no descuadrar el encabezado.
+    showAcceptedLabel: { type: Boolean, default: true },
     // Activa la selección de servicios dentro del documento (link público).
     selectable: { type: Boolean, default: false },
     // Ids elegidos. `null` = la hoja sólo refleja lo ya guardado.
@@ -57,8 +59,8 @@ const isAccepted = computed(() =>
 
 // --- SELECCIÓN ---
 // `selectedIds` es la selección que hay que pintar y cobrar: la manda el link
-// público (viva) o el PDF (`?items=`). Si llega `null`, la hoja sólo refleja lo
-// que ya quedó guardado en la cotización.
+// público (viva). Si llega `null`, la hoja sólo refleja lo que ya quedó
+// guardado en la cotización.
 const hasExplicitSelection = computed(() => Array.isArray(props.selectedIds));
 const chosenIds = computed(() => new Set((props.selectedIds || []).map((id) => String(id))));
 // Los checkbox sólo se dibujan cuando la hoja se puede editar (link público).
@@ -192,6 +194,11 @@ const grandTotal = computed(() =>
 
 const formatCurrency = (value) => formatMoney(value, props.currency);
 
+// Cuenta elegida para imprimir. Las cotizaciones anteriores se asignaron a la
+// cuenta que ya estaba fija en la migración, así que aquí no hay valores
+// escondidos: si no hay cuenta, el bloque simplemente no se pinta.
+const bankAccount = computed(() => props.data.bank_account || null);
+
 // --- TEXTOS DEL ENCABEZADO ---
 const folio = computed(() => `COT-${String(props.quoteId).padStart(4, '0')}`);
 const currencyLabel = computed(() => (props.currency === 'USD' ? 'USD' : 'MXN'));
@@ -259,7 +266,7 @@ const cleanDescription = computed(() => {
                         <span class="doc-chip doc-chip--brand font-mono">{{ folio }}</span>
                         <span class="doc-chip">Emitida {{ formattedCreatedAt }}</span>
                         <span class="doc-chip">Vence {{ validUntilFormatted }}</span>
-                        <span v-if="isAccepted" class="doc-chip doc-chip--ok">
+                        <span v-if="isAccepted && showAcceptedLabel" class="doc-chip doc-chip--ok">
                             <i class="pi pi-check text-[7px]"></i>
                             Autorizada {{ acceptedAtFormatted }}
                         </span>
@@ -313,10 +320,10 @@ const cleanDescription = computed(() => {
                 </div>
             </section>
             <!-- SERVICIOS -->
-            <section class="mt-5">
+            <section v-if="items.length" class="mt-5">
                 <div class="flex flex-wrap items-end justify-between gap-2 border-b border-gray-200 pb-1.5">
                     <h3 class="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-800">
-                        Servicios cotizados
+                        Servicios
                     </h3>
                     <!-- En el PDF no hay controles: se deja constancia escrita de lo autorizado -->
                     <span
@@ -444,7 +451,7 @@ const cleanDescription = computed(() => {
             <!-- ALCANCES Y NOTAS / DESCRIPCIÓN -->
             <section v-if="!items.length || data.description" class="mt-5 break-inside-avoid">
                 <h3 class="border-b border-gray-200 pb-1 text-[10px] font-bold uppercase tracking-[0.18em] text-gray-800">
-                    {{ items.length ? 'Alcances y Notas' : 'Descripción de los servicios' }}
+                    {{ items.length ? 'Alcances y Notas' : 'Servicios' }}
                 </h3>
                 <div
                     class="contenido-html mt-1.5 text-[11px] leading-relaxed text-gray-800"
@@ -501,19 +508,23 @@ const cleanDescription = computed(() => {
                         </p>
                     </div>
 
-                    <div v-if="data.show_bank_info" class="rounded-xl border border-[#ece8f1] bg-[#faf9fc] p-3">
+                    <div v-if="data.show_bank_info && bankAccount" class="rounded-xl border border-[#ece8f1] bg-[#faf9fc] p-3">
                         <h4 class="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-[#6c5b7b]">
                             <i class="pi pi-credit-card text-[8px]"></i> Datos bancarios
                         </h4>
                         <div class="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[10px] text-gray-600">
                             <span class="text-gray-400">Banco:</span>
-                            <span class="font-bold text-gray-900">NU México</span>
+                            <span class="font-bold text-gray-900">{{ bankAccount.bank_name }}</span>
                             <span class="text-gray-400">Beneficiario:</span>
-                            <span>Miguel Osvaldo Vázquez Rodríguez</span>
-                            <span class="text-gray-400">Cuenta:</span>
-                            <span>00017049244</span>
-                            <span class="text-gray-400">CLABE:</span>
-                            <span class="font-bold text-gray-900">638180000170492445</span>
+                            <span>{{ bankAccount.account_holder }}</span>
+                            <template v-if="bankAccount.account_number">
+                                <span class="text-gray-400">Cuenta:</span>
+                                <span>{{ bankAccount.account_number }}</span>
+                            </template>
+                            <template v-if="bankAccount.clabe">
+                                <span class="text-gray-400">CLABE:</span>
+                                <span class="font-bold text-gray-900">{{ bankAccount.clabe }}</span>
+                            </template>
                         </div>
                     </div>
                 </div>
@@ -565,7 +576,7 @@ const cleanDescription = computed(() => {
                             <span v-if="data.show_tax_breakdown && isrRetention > 0">
                                 IVA incluido. Retención ISR (RESICO) aplicada. Moneda: {{ currencyLabel }}.
                             </span>
-                            <span v-else-if="data.show_tax_breakdown && data.needs_invoice">
+                            <span v-else-if="data.needs_invoice">
                                 IVA incluido. Moneda: {{ currencyLabel }}.
                             </span>
                             <span v-else>Más IVA. Moneda: {{ currencyLabel }}.</span>

@@ -13,10 +13,10 @@ use Tests\TestCase;
 /**
  * Campana de notificaciones del panel.
  *
- * Se vigila lo que el usuario ve: que aceptar, rechazar, comentar o abrir el
- * link deje un aviso para quien lleva la cotización, que el feed cuente los no
- * leídos, que se puedan marcar y borrar, y que nadie vea los avisos de otra
- * cuenta.
+ * Se vigila lo que el usuario ve: que aceptar, rechazar o comentar deje un
+ * aviso para quien lleva la cotización, que abrir el link no genere avisos, que
+ * el feed cuente los no leídos, que se puedan marcar y borrar, y que nadie vea
+ * los avisos de otra cuenta.
  */
 class NotificationBellTest extends TestCase
 {
@@ -117,21 +117,12 @@ class NotificationBellTest extends TestCase
         $this->assertStringContainsString('Se salió del presupuesto', $data['message']);
     }
 
-    public function test_abrir_el_link_avisa_la_primera_vez(): void
+    public function test_abrir_el_link_no_deja_aviso_en_la_campana(): void
     {
         $quote = $this->cotizacion();
 
+        // Se abre dos veces: ni la primera visita ni las siguientes avisan.
         $this->get(route('quotes.public.show', $quote->public_token))->assertOk();
-
-        $this->assertSame(1, $this->admin->notifications()->count());
-        $this->assertSame('viewed', $this->admin->notifications()->first()->data['kind']);
-    }
-
-    public function test_una_cotizacion_ya_vista_no_vuelve_a_avisar(): void
-    {
-        // Alguien la abrió antes (otra sesión, otro día): no debe sonar de nuevo.
-        $quote = $this->cotizacion(['viewed_at' => now()->subDay(), 'views_count' => 4]);
-
         $this->get(route('quotes.public.show', $quote->public_token))->assertOk();
 
         $this->assertSame(0, $this->admin->notifications()->count());
@@ -154,12 +145,6 @@ class NotificationBellTest extends TestCase
     {
         $quote = $this->cotizacion();
 
-        $this->get(route('quotes.public.show', $quote->public_token))->assertOk();
-
-        // Un respiro para que el comentario sea más reciente que la vista: el
-        // feed ordena por fecha y aquí se revisa el orden.
-        $this->travel(5)->seconds();
-
         $this->post(route('quotes.public.comment', $quote->public_token), [
             'body' => '¿Incluye mantenimiento?',
         ])->assertRedirect();
@@ -167,16 +152,16 @@ class NotificationBellTest extends TestCase
         $this->actingAs($this->admin)
             ->get(route('notifications.feed'))
             ->assertOk()
-            ->assertJsonPath('unread', 2)
+            ->assertJsonPath('unread', 1)
             ->assertJsonPath('items.0.kind', 'comment')
             ->assertJsonPath('items.0.read', false)
-            ->assertJsonCount(2, 'items');
+            ->assertJsonCount(1, 'items');
     }
 
     public function test_se_puede_marcar_un_aviso_como_leido(): void
     {
         $quote = $this->cotizacion();
-        $this->get(route('quotes.public.show', $quote->public_token))->assertOk();
+        $this->post(route('quotes.public.comment', $quote->public_token), ['body' => 'Hola'])->assertRedirect();
 
         $notification = $this->admin->notifications()->first();
 
@@ -191,7 +176,6 @@ class NotificationBellTest extends TestCase
     public function test_se_pueden_marcar_todas_como_leidas(): void
     {
         $quote = $this->cotizacion();
-        $this->get(route('quotes.public.show', $quote->public_token))->assertOk();
         $this->post(route('quotes.public.comment', $quote->public_token), ['body' => 'Hola'])->assertRedirect();
 
         $this->actingAs($this->admin)
@@ -205,8 +189,8 @@ class NotificationBellTest extends TestCase
     public function test_se_puede_borrar_un_aviso_y_vaciar_todos(): void
     {
         $quote = $this->cotizacion();
-        $this->get(route('quotes.public.show', $quote->public_token))->assertOk();
         $this->post(route('quotes.public.comment', $quote->public_token), ['body' => 'Hola'])->assertRedirect();
+        $this->post(route('quotes.public.comment', $quote->public_token), ['body' => 'Otra duda'])->assertRedirect();
 
         $this->assertSame(2, $this->admin->notifications()->count());
 
@@ -229,7 +213,7 @@ class NotificationBellTest extends TestCase
     public function test_nadie_puede_tocar_los_avisos_de_otra_cuenta(): void
     {
         $quote = $this->cotizacion();
-        $this->get(route('quotes.public.show', $quote->public_token))->assertOk();
+        $this->post(route('quotes.public.comment', $quote->public_token), ['body' => 'Hola'])->assertRedirect();
 
         $otro = User::factory()->operator()->create();
         $notification = $this->admin->notifications()->first();

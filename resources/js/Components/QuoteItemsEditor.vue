@@ -17,18 +17,30 @@ import Textarea from 'primevue/textarea';
 import Checkbox from 'primevue/checkbox';
 import Button from 'primevue/button';
 import Tooltip from 'primevue/tooltip';
-import { formatCurrency, isIncluded, itemSubtotal, itemsTotal } from '@/utils/quoteMoney';
+import { formatCurrency, isIncluded, itemSubtotal, itemsTotal, toNumber } from '@/utils/quoteMoney';
 
 const props = defineProps({
     modelValue: { type: Array, default: () => [] },
+    // Moneda única para todos los renglones (MXN o USD).
+    currency: { type: String, default: 'MXN' },
     showSelection: { type: Boolean, default: false },
     errors: { type: Object, default: () => ({}) },
 });
 
-const emit = defineEmits(['update:modelValue']);
+const emit = defineEmits(['update:modelValue', 'update:currency']);
 
 // Directiva local de tooltips (PrimeVue no la registra globalmente en este proyecto).
 const vTooltip = Tooltip;
+
+const currencyOptions = ['MXN', 'USD'];
+const currentCurrency = computed(() => (props.currency === 'USD' ? 'USD' : 'MXN'));
+const currencyLocale = computed(() => (currentCurrency.value === 'USD' ? 'en-US' : 'es-MX'));
+
+const changeCurrency = (currency) => {
+    if (currency !== currentCurrency.value) {
+        emit('update:currency', currency);
+    }
+};
 
 const rows = computed({
     get: () => props.modelValue || [],
@@ -42,7 +54,7 @@ const update = (index, key, value) => {
 const addRow = () => {
     rows.value = [
         ...rows.value,
-        { name: '', description: '', quantity: 1, unit_price: null, is_selected: true, is_required: false },
+        { name: '', description: '', quantity: 1, unit_price: null, is_included: false, is_selected: true, is_required: false },
     ];
 };
 
@@ -50,8 +62,34 @@ const removeRow = (index) => {
     rows.value = rows.value.filter((_, i) => i !== index);
 };
 
+/**
+ * «Sin costo» arranca desmarcado: un servicio nuevo se cobra salvo que se
+ * marque. Al prender o apagar el interruptor el precio queda vacío (no en
+ * cero), para escribir el monto directo sin borrar ceros.
+ */
 const toggleIncluded = (index, included) => {
-    update(index, 'unit_price', included ? null : 0);
+    rows.value = rows.value.map((row, i) =>
+        i === index ? { ...row, is_included: included, unit_price: null } : row,
+    );
+};
+
+/**
+ * Al enfocar el precio se limpia un cero ($0.00) para capturar el monto
+ * directamente. Sólo aplica a renglones con precio; un «sin costo» está
+ * deshabilitado.
+ */
+const clearZeroPrice = (index) => {
+    const row = rows.value[index];
+
+    if (!row || isIncluded(row)) {
+        return;
+    }
+
+    const value = row.unit_price;
+
+    if (value !== null && value !== undefined && value !== '' && toNumber(value) === 0) {
+        update(index, 'unit_price', null);
+    }
 };
 
 const total = computed(() => itemsTotal(rows.value));
@@ -73,17 +111,33 @@ const includedHint =
                     {{ rows.length }}
                 </span>
             </div>
-            <Button type="button" label="Agregar servicio" icon="pi pi-plus" size="small" text
-                class="!text-[11px] !font-bold !text-[#6c5b7b] dark:!text-purple-300" @click="addRow" />
+            <div class="flex flex-wrap items-center gap-2">
+                <div class="flex items-center gap-1.5">
+                    <span class="text-[9px] font-bold uppercase tracking-wider text-gray-400">Moneda</span>
+                    <div class="flex gap-0.5 rounded-lg bg-white p-0.5 shadow-sm ring-1 ring-gray-100 dark:bg-zinc-900 dark:ring-zinc-800"
+                        role="group" aria-label="Moneda de los servicios">
+                        <button v-for="option in currencyOptions" :key="option" type="button"
+                            class="rounded-md px-2 py-0.5 text-[10px] font-bold transition-colors"
+                            :class="currentCurrency === option
+                                ? 'bg-[#6c5b7b] text-white shadow-sm'
+                                : 'text-gray-400 hover:text-gray-700 dark:hover:text-zinc-200'"
+                            :aria-pressed="currentCurrency === option" @click="changeCurrency(option)">
+                            {{ option }}
+                        </button>
+                    </div>
+                </div>
+                <Button type="button" label="Agregar servicio" icon="pi pi-plus" size="small" text
+                    class="!text-[11px] !font-bold !text-[#6c5b7b] dark:!text-purple-300" @click="addRow" />
+            </div>
         </div>
 
         <div v-if="rows.length === 0" class="px-4 py-8 text-center">
             <i class="pi pi-inbox text-xl text-gray-300 dark:text-zinc-600"></i>
             <p class="mt-2 text-xs italic text-gray-400">Sin servicios todavía. Agrega el primero.</p>
         </div>
-        <div v-else class="space-y-3 p-3 sm:p-4">
+        <div v-else class="space-y-2.5 p-3">
             <div v-for="(row, index) in rows" :key="index"
-                class="rounded-xl border border-gray-100 bg-white p-3 shadow-sm transition-shadow hover:shadow-md sm:p-4 dark:border-zinc-800 dark:bg-zinc-900">
+                class="rounded-xl border border-gray-100 bg-white p-3 shadow-sm transition-shadow hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900">
                 <!-- Nombre del servicio -->
                 <div class="flex items-start gap-2">
                     <span class="mt-[0.55rem] flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#6c5b7b]/10 text-[10px] font-bold text-[#6c5b7b] dark:bg-purple-400/10 dark:text-purple-300">
@@ -103,7 +157,7 @@ const includedHint =
                     placeholder="Detalle del alcance (opcional)" />
 
                 <!-- Dinero -->
-                <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div class="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                     <div class="flex min-w-0 flex-col gap-1">
                         <label class="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Cantidad</label>
                         <InputNumber v-model="row.quantity" :min="0.01" :max="9999" :minFractionDigits="0"
@@ -112,14 +166,18 @@ const includedHint =
                     </div>
                     <div class="flex min-w-0 flex-col gap-1">
                         <label class="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Precio unitario</label>
-                        <InputNumber v-model="row.unit_price" mode="currency" currency="MXN" locale="es-MX"
-                            :disabled="isIncluded(row)" placeholder="Sin costo" class="w-full" inputClass="!text-sm" />
+                        <InputNumber v-model="row.unit_price" mode="currency" :currency="currentCurrency"
+                            :locale="currencyLocale" :key="`price-${index}-${currentCurrency}`"
+                            :disabled="isIncluded(row)"
+                            :placeholder="isIncluded(row) ? 'Sin costo' : (currentCurrency === 'USD' ? 'US$0.00' : '$0.00')"
+                            :highlightOnFocus="true" @focus="clearZeroPrice(index)"
+                            class="w-full" inputClass="!text-sm" />
                         <small v-if="errorFor(index, 'unit_price')" class="p-error">{{ errorFor(index, 'unit_price') }}</small>
                     </div>
                     <div class="flex min-w-0 flex-col gap-1">
                         <label class="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Importe</label>
                         <span class="field-static" :class="isIncluded(row) ? 'is-muted' : ''">
-                            {{ isIncluded(row) ? 'Incluido' : formatCurrency(itemSubtotal(row)) }}
+                            {{ isIncluded(row) ? 'Incluido' : formatCurrency(itemSubtotal(row), currentCurrency) }}
                         </span>
                         <small v-if="isIncluded(row)" class="text-[9.5px] leading-tight text-[#6c5b7b]/80 dark:text-purple-300/80">
                             No suma al total
@@ -143,7 +201,7 @@ const includedHint =
 
                 <!-- Selección del cliente (sólo si ya aceptó) -->
                 <div v-if="showSelection"
-                    class="mt-3 flex items-start gap-2 rounded-lg border border-emerald-200/70 bg-emerald-50/70 px-2.5 py-2 dark:border-emerald-500/30 dark:bg-emerald-500/10">
+                    class="mt-2.5 flex items-start gap-2 rounded-lg border border-emerald-200/70 bg-emerald-50/70 px-2.5 py-2 dark:border-emerald-500/30 dark:bg-emerald-500/10">
                     <Checkbox v-model="row.is_selected" :binary="true" :inputId="`selected-${index}`" />
                     <label :for="`selected-${index}`" class="cursor-pointer text-[11px] font-medium leading-snug text-emerald-700 dark:text-emerald-400">
                         Incluido en lo aceptado por el cliente
@@ -152,16 +210,16 @@ const includedHint =
             </div>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 bg-white px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-900">
             <p class="max-w-[24rem] text-[10px] leading-snug text-gray-400">
                 «Sin costo» o precio vacío = se imprime como «Incluido» y no suma al total.
             </p>
             <div class="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
-                <span class="text-gray-500">Total cotizado
-                    <strong class="text-gray-900 dark:text-zinc-100">{{ formatCurrency(total) }}</strong>
+                <span class="text-gray-500">Total cotizado ({{ currentCurrency }})
+                    <strong class="text-gray-900 dark:text-zinc-100">{{ formatCurrency(total, currentCurrency) }}</strong>
                 </span>
                 <span v-if="showSelection" class="font-semibold text-emerald-600 dark:text-emerald-400">
-                    Aceptado {{ formatCurrency(selectedTotal) }}
+                    Aceptado {{ formatCurrency(selectedTotal, currentCurrency) }}
                 </span>
             </div>
         </div>

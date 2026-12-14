@@ -34,9 +34,24 @@ export function round2(value) {
     return Math.round((toNumber(value) + Number.EPSILON) * 100) / 100;
 }
 
-/** Un concepto está "incluido" cuando no tiene precio unitario. */
+/**
+ * Un concepto está "incluido" (sin costo) cuando se marcó el interruptor.
+ *
+ * El editor maneja una bandera explícita (`is_included`) para que un renglón
+ * nuevo pueda empezar desmarcado y con el precio vacío, sin ceros que borrar.
+ * Los conceptos ya guardados no traen esa bandera: para ellos la regla de
+ * siempre es que un precio nulo significa «incluido».
+ */
 export function isIncluded(item) {
-    return item?.unit_price === null || item?.unit_price === undefined || item?.unit_price === '';
+    if (!item) {
+        return false;
+    }
+
+    if (typeof item.is_included === 'boolean') {
+        return item.is_included;
+    }
+
+    return item.unit_price === null || item.unit_price === undefined || item.unit_price === '';
 }
 
 /** Importe de un renglón; los incluidos suman cero. */

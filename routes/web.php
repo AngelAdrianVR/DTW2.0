@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\EventController as AdminEventController;
 use App\Http\Controllers\Admin\EventRegistrationController as AdminEventRegistrationController;
 use App\Http\Controllers\Admin\EventWinnerController as AdminEventWinnerController;
 use App\Http\Controllers\Admin\VisitAnalyticsController;
+use App\Http\Controllers\BankAccountController;
 use App\Http\Controllers\ClientController;
 use App\Http\Controllers\ClientPaymentController;
 use App\Http\Controllers\DashboardController;
@@ -99,7 +100,6 @@ Route::resource('client-payments', ClientPaymentController::class)->middleware('
 // ------------------------------------------------------------------------------------------------------------
 Route::resource('quotes', QuoteController::class)->middleware('auth');
 Route::put('/quotes/{quote}/status', [QuoteController::class, 'updateStatus'])->name('quotes.updateStatus')->middleware(['auth', 'verified']);
-Route::get('/quotes/{quote}/print', [QuoteController::class, 'print'])->name('quotes.print')->middleware(['auth']);
 Route::post('/quotes/{quote}/invoices', [QuoteController::class, 'storeInvoice'])->name('quotes.invoices.store')->middleware(['auth']);
 Route::delete('/quotes/{quote}/invoices/{media}', [QuoteController::class, 'destroyInvoice'])->name('quotes.invoices.destroy')->middleware(['auth']);
 // Respuesta del equipo en el hilo de la cotización (el cliente la ve en el link).
@@ -109,12 +109,19 @@ Route::post('/quotes/{quote}/respuestas', [QuoteController::class, 'storeRespons
 Route::post('/quote-request', [QuoteController::class, 'handleWebRequest'])->middleware('throttle:10,1')->name('quote.web.request');
 Route::put('/quotes/{quote}/dates', [QuoteController::class, 'updateDates'])->middleware('auth')->name('quotes.updateDates');
 
+// Catálogo de cuentas bancarias que se imprimen en las cotizaciones. Se
+// administra desde el modal del formulario y responde JSON para no recargar
+// la página ni perder lo capturado.
+Route::get('/bank-accounts', [BankAccountController::class, 'index'])->name('bank-accounts.index')->middleware('auth');
+Route::post('/bank-accounts', [BankAccountController::class, 'store'])->name('bank-accounts.store')->middleware('auth');
+Route::put('/bank-accounts/{bankAccount}', [BankAccountController::class, 'update'])->name('bank-accounts.update')->middleware('auth');
+Route::delete('/bank-accounts/{bankAccount}', [BankAccountController::class, 'destroy'])->name('bank-accounts.destroy')->middleware('auth');
+
 // Cotización pública (link de WhatsApp) ---------------------------------------------------
 // El `public_token` es la credencial: quien tiene el link ve la cotización y
 // puede aceptar, rechazar o comentar. Se limita la tasa porque son rutas sin
 // sesión; los conceptos aceptados se guardan con su propio candado de estado.
 Route::get('/cotizacion/{quote:public_token}', [PublicQuoteController::class, 'show'])->name('quotes.public.show');
-Route::get('/cotizacion/{quote:public_token}/pdf', [PublicQuoteController::class, 'pdf'])->name('quotes.public.pdf');
 Route::post('/cotizacion/{quote:public_token}/aceptar', [PublicQuoteController::class, 'accept'])
     ->middleware('throttle:10,1')->name('quotes.public.accept');
 Route::post('/cotizacion/{quote:public_token}/rechazar', [PublicQuoteController::class, 'reject'])

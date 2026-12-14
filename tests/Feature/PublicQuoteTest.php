@@ -7,7 +7,6 @@ use App\Models\Quote;
 use App\Models\QuoteItem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
-use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 /**
@@ -217,58 +216,6 @@ class PublicQuoteTest extends TestCase
         ])->assertSessionHas('flash.type', 'success');
 
         $this->assertSame('Rechazado', $quote->fresh()->status);
-    }
-
-    public function test_el_pdf_publico_no_pide_sesion(): void
-    {
-        $quote = $this->cotizacion();
-
-        $this->get('/cotizacion/'.$quote->public_token.'/pdf')->assertOk();
-    }
-
-    /**
-     * El PDF es la versión imprimible de lo que el cliente tiene marcado: el
-     * `?items=` viaja en la URL para que el documento y su total coincidan con
-     * la pantalla, sin esperar a que acepte.
-     */
-    public function test_el_pdf_respeta_los_servicios_que_el_cliente_tiene_marcados(): void
-    {
-        $quote = $this->cotizacion(['status' => 'Enviado']);
-        $sitio = $quote->items->firstWhere('name', 'Sitio web');
-
-        $this->get('/cotizacion/'.$quote->public_token.'/pdf?items='.$sitio->id)
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('Quote/Public/Print')
-                ->where('selectedIds', [$sitio->id]));
-
-        // Sin el parámetro, la hoja cae en lo ya guardado.
-        $this->get('/cotizacion/'.$quote->public_token.'/pdf')
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('selectedIds', null));
-    }
-
-    public function test_el_pdf_ignora_servicios_de_otra_cotizacion(): void
-    {
-        $quote = $this->cotizacion(['status' => 'Enviado']);
-        $sitio = $quote->items->firstWhere('name', 'Sitio web');
-
-        $ajeno = $this->cotizacion()->items->firstWhere('name', 'Hosting anual');
-
-        $this->get('/cotizacion/'.$quote->public_token.'/pdf?items='.$sitio->id.','.$ajeno->id)
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('selectedIds', [$sitio->id]));
-    }
-
-    public function test_el_pdf_incluye_los_servicios_obligatorios_aunque_no_se_envien(): void
-    {
-        $quote = $this->cotizacion(['status' => 'Enviado']);
-        $hosting = $quote->items->firstWhere('name', 'Hosting anual');
-        $hosting->update(['is_required' => true]);
-
-        $this->get('/cotizacion/'.$quote->public_token.'/pdf?items=0')
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('selectedIds', [$hosting->id]));
     }
 
     public function test_una_cotizacion_pagada_no_se_puede_aceptar_de_nuevo(): void

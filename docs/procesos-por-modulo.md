@@ -297,8 +297,8 @@ crear. `Pagado` también se alcanza automáticamente por pagos (§4).
    concepto sin precio se muestra como *incluido*. Nace `status=Pendiente`,
    `origin=Interno`, con `quote_code` y `public_token`.
 2. 🤖 Alta auditada (`AuditObserver`).
-3. 👤 Se revisa/imprime con `quotes.print` y se comparte el **link público** por
-   WhatsApp.
+3. 👤 Se comparte el **link público** por WhatsApp; desde ahí se revisa,
+   imprime o guarda el PDF del documento que ve el cliente.
 4. 👤 Al abrirlo el cliente, 🤖 pasa a `Enviado` (`sent_at`) y se registra la
    visita.
 5. 👤 El cliente acepta o rechaza desde el link; 🤖 se guarda

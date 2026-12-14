@@ -65,14 +65,12 @@ const shareMenu = ref();
 
 const toggleShareMenu = (event) => shareMenu.value?.toggle(event);
 
-const openPublicLink = () => {
+// La impresión se hace desde el link público: es el documento que ve el
+// cliente y ya incluye su propia barra de acciones para imprimir o guardar PDF.
+const openPrintableLink = () => {
     if (!publicUrl.value) return;
 
     window.open(publicUrl.value, '_blank', 'noopener');
-};
-
-const printQuote = () => {
-    window.open(route('quotes.print', props.quote.id), '_blank', 'noopener');
 };
 
 const shareMenuItems = computed(() => {
@@ -81,13 +79,10 @@ const shareMenuItems = computed(() => {
     if (publicUrl.value) {
         items.push(
             { label: 'Copiar link público', icon: 'pi pi-link', command: copyPublicLink },
-            { label: 'Abrir link público', icon: 'pi pi-external-link', command: openPublicLink },
+            { label: 'Imprimir cotización', icon: 'pi pi-print', command: openPrintableLink },
             { label: 'Enviar por WhatsApp', icon: 'pi pi-whatsapp', command: shareOnWhatsApp },
-            { separator: true },
         );
     }
-
-    items.push({ label: 'Imprimir cotización', icon: 'pi pi-print', command: printQuote });
 
     return items;
 });
@@ -168,11 +163,8 @@ const progressFill = computed(() => {
     return `${(currentStageIndex.value / (stages.value.length - 1)) * 75}%`;
 });
 
-const progressTone = computed(() => {
-    return props.quote.status === 'Rechazado'
-        ? 'from-rose-300 to-rose-500 dark:from-rose-400/70 dark:to-rose-500'
-        : 'from-emerald-300 to-emerald-500 dark:from-emerald-400/70 dark:to-emerald-500';
-});
+// El avance siempre es verde esmeralda: no debe heredar el color de los ajustes.
+const progressTone = 'from-emerald-400 to-emerald-500 dark:from-emerald-400/80 dark:to-emerald-500';
 
 const currentStage = computed(() => stages.value[Math.max(currentStageIndex.value, 0)]);
 const stepNumber = computed(() => Math.max(currentStageIndex.value, 0) + 1);
@@ -197,34 +189,36 @@ const stepState = (index) => {
     return 'todo';
 };
 
-const stepClasses = (stage, index) => {
+const stepClasses = (index) => {
     const base = 'group relative flex h-11 w-11 items-center justify-center rounded-full text-sm font-bold transition-all duration-300';
-    const clickable = canUpdateTo(stage.id) ? 'cursor-pointer hover:scale-105' : 'cursor-default';
+    const clickable = canUpdateTo(stages.value[index].id) ? 'cursor-pointer hover:scale-105' : 'cursor-default';
 
     if (stepState(index) === 'todo') {
-        return `${base} bg-white text-gray-300 ring-1 ring-gray-300 dark:bg-transparent dark:text-zinc-600 dark:ring-white/15 ${clickable}`;
+        // Fondo opaco también en oscuro: el riel no debe verse a través del paso.
+        return `${base} bg-white text-gray-300 ring-1 ring-gray-300 dark:bg-zinc-800 dark:text-zinc-500 dark:ring-white/15 ${clickable}`;
     }
 
     if (stepState(index) === 'done') {
-        const tone = stage.id === 'Rechazado'
-            ? 'bg-rose-500 ring-4 ring-rose-500/15'
-            : 'bg-emerald-500 ring-4 ring-emerald-500/15';
-
-        return `${base} text-white shadow-sm ${tone} ${clickable}`;
+        return `${base} bg-emerald-500 text-white shadow-sm ring-4 ring-emerald-500/15 ${clickable}`;
     }
 
-    const current = stage.id === 'Rechazado'
-        ? 'bg-rose-500 ring-4 ring-rose-500/20'
-        : 'bg-gradient-to-br from-[#7d6a8d] to-[#6c5b7b] ring-4 ring-[#6c5b7b]/20 dark:from-purple-500 dark:to-purple-700 dark:ring-purple-500/20';
+    const current = 'bg-emerald-500 text-white ring-4 ring-emerald-500/20';
 
-    return `${base} text-white shadow-md ${current} ${clickable}`;
+    return `${base} shadow-md ${current} ${clickable}`;
 };
 
 const stepLabelClasses = (index) => {
-    if (stepState(index) === 'todo') return 'text-[11px] font-semibold text-gray-400 dark:text-zinc-600';
-    if (stepState(index) === 'current') return 'text-[11px] font-extrabold text-gray-900 dark:text-white';
+    // Cada estado lleva fondo propio para tapar el riel que pasa por detrás.
+    if (stepState(index) === 'todo') {
+        return 'bg-gray-50 text-gray-400 ring-gray-200/80 dark:bg-zinc-800 dark:text-zinc-500 dark:ring-white/10';
+    }
 
-    return 'text-[11px] font-semibold text-gray-600 dark:text-zinc-300';
+    if (stepState(index) === 'current') {
+        // Verde esmeralda translúcido, como la pastilla de estado.
+        return 'bg-emerald-500/10 text-emerald-600 ring-emerald-500/30 shadow-sm dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-400/30';
+    }
+
+    return 'bg-emerald-50 text-emerald-700 ring-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-400/25';
 };
 
 const canUpdateTo = (targetStatus) => {
@@ -527,10 +521,20 @@ const formatDateShort = (dateString) => {
     return date.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' }).replace('.', '');
 };
 
+const quoteCurrency = computed(() => (props.quote.currency === 'USD' ? 'USD' : 'MXN'));
+
 const formatCurrency = (value) => {
     const numericValue = parseFloat(value);
     if (isNaN(numericValue)) return '$0.00';
-    return new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(numericValue);
+
+    const currency = quoteCurrency.value;
+
+    return new Intl.NumberFormat(currency === 'USD' ? 'en-US' : 'es-MX', {
+        style: 'currency',
+        currency,
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    }).format(numericValue);
 };
 
 const deleteFile = (fileId) => {
@@ -576,42 +580,12 @@ const getFileInfo = (fileName) => {
 
 // --- PRESENTACIÓN (rediseño de la vista) ---
 
-// Pastilla del estado en el encabezado: color, punto y halo por estado.
-const statusTheme = computed(() => {
-    const map = {
-        'Pendiente': {
-            pill: 'bg-blue-50 text-blue-700 ring-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300 dark:ring-blue-400/25',
-            dot: 'bg-blue-500',
-            halo: 'ring-blue-500/15',
-        },
-        'Enviado': {
-            pill: 'bg-amber-50 text-amber-700 ring-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-400/25',
-            dot: 'bg-amber-500',
-            halo: 'ring-amber-500/15',
-        },
-        'Aceptado': {
-            pill: 'bg-emerald-50 text-emerald-700 ring-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-400/25',
-            dot: 'bg-emerald-500',
-            halo: 'ring-emerald-500/15',
-        },
-        'Rechazado': {
-            pill: 'bg-rose-50 text-rose-700 ring-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-400/25',
-            dot: 'bg-rose-500',
-            halo: 'ring-rose-500/15',
-        },
-        'Pagado': {
-            pill: 'bg-emerald-600 text-white ring-emerald-600/30 dark:bg-emerald-500 dark:text-white dark:ring-emerald-400/30',
-            dot: 'bg-white',
-            halo: 'ring-white/30',
-        },
-    };
-
-    return map[props.quote.status] || {
-        pill: 'bg-gray-100 text-gray-600 ring-gray-400/20 dark:bg-white/5 dark:text-zinc-300 dark:ring-white/10',
-        dot: 'bg-gray-400',
-        halo: 'ring-gray-400/15',
-    };
-});
+// Pastilla de estado: siempre verde esmeralda translúcido, sin heredar el tema.
+const statusTheme = computed(() => ({
+    pill: 'bg-emerald-500/10 text-emerald-600 ring-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-400/30',
+    dot: 'bg-emerald-500',
+    halo: 'ring-emerald-500/15',
+}));
 
 // Avance de cobranza: porcentaje pagado del total contractual.
 const paidProgress = computed(() => {
@@ -651,72 +625,45 @@ const paidProgress = computed(() => {
                     </span>
                 </div>
 
-                <!-- Folio de la cotización, jerarquía de título -->
-                <p class="mt-2 break-words text-[1.6rem] font-extrabold leading-tight tracking-tight text-gray-900 dark:text-white sm:text-[2.1rem]">
-                    Cotización <span class="font-light text-gray-300 dark:text-zinc-600">#</span>{{ quote.id }}
-                </p>
-            </div>
+                <!-- Folio y acciones principales, al mismo nivel -->
+                <div class="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                    <p class="min-w-0 break-words text-[1.6rem] font-extrabold leading-tight tracking-tight text-gray-900 dark:text-white sm:text-[2.1rem]">
+                        Cotización <span class="font-light text-gray-300 dark:text-zinc-600">#</span>{{ quote.id }}
+                    </p>
 
-            <!-- ══ Encabezado ═══════════════════════════════════════════ -->
-            <header class="relative overflow-hidden rounded-[26px] border border-gray-100 bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04),0_28px_70px_-46px_rgba(16,24,40,0.4)] dark:border-zinc-800 dark:bg-zinc-900">
-                <!-- Halos decorativos recortados por el propio contenedor -->
-                <div class="pointer-events-none absolute -right-24 -top-28 h-64 w-64 rounded-full bg-gradient-to-br from-[#6c5b7b]/20 via-purple-300/20 to-transparent blur-3xl dark:from-purple-500/25 dark:via-purple-400/10"></div>
-                <div class="pointer-events-none absolute -bottom-28 -left-24 h-56 w-56 rounded-full bg-gradient-to-tr from-sky-200/40 via-transparent to-transparent blur-3xl dark:from-sky-500/10"></div>
-                <div class="pointer-events-none absolute inset-x-12 top-0 h-px bg-gradient-to-r from-transparent via-[#6c5b7b]/40 to-transparent dark:via-purple-400/40"></div>
+                    <div class="ml-auto flex shrink-0 flex-wrap items-center gap-2">
+                        <!-- Un solo botón que agrupa: copiar, imprimir y WhatsApp -->
+                        <button type="button" @click="toggleShareMenu"
+                            class="group inline-flex h-10 items-center gap-2 rounded-full border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-600 shadow-sm transition hover:-translate-y-px hover:border-[var(--primary-color)] hover:text-gray-900 hover:shadow dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300 dark:hover:border-[var(--primary-color)] dark:hover:text-white">
+                            <i class="pi pi-share-alt text-[13px] text-[var(--primary-color)]"></i>
+                            <span class="hidden sm:inline">Compartir</span>
+                            <i class="pi pi-angle-down text-[10px] text-gray-400 transition-transform group-hover:translate-y-0.5"></i>
+                        </button>
+                        <Menu ref="shareMenu" :model="shareMenuItems" popup />
 
-                <div class="relative p-5 sm:p-6 lg:p-7">
-                    <div class="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between lg:gap-8">
-                        <div class="min-w-0">
-                            <h1 class="break-words text-[1.65rem] font-extrabold leading-tight tracking-tight text-gray-900 dark:text-white sm:text-[2rem]">
-                                {{ quote.title }}
-                            </h1>
-
-                            <div class="mt-3 flex flex-wrap items-center gap-2 text-[11px] sm:text-xs">
-                                <span class="inline-flex max-w-full items-center gap-1.5 rounded-full bg-gray-50 px-2.5 py-1 font-medium text-gray-500 ring-1 ring-inset ring-gray-200/70 dark:bg-white/5 dark:text-zinc-400 dark:ring-white/10">
-                                    <i class="pi pi-user text-[10px] text-[#6c5b7b] dark:text-purple-300"></i>
-                                    <span class="min-w-0 truncate">{{ quote.client?.name || 'Sin cliente' }}</span>
-                                </span>
-                                <span class="inline-flex items-center gap-1.5 rounded-full bg-gray-50 px-2.5 py-1 font-medium text-gray-500 ring-1 ring-inset ring-gray-200/70 dark:bg-white/5 dark:text-zinc-400 dark:ring-white/10">
-                                    <i class="pi pi-calendar-clock text-[10px] text-[#6c5b7b] dark:text-purple-300"></i>
-                                    Creada el {{ formatDate(quote.created_at) }}
-                                </span>
-                                <span class="inline-flex items-center gap-1.5 rounded-full bg-gray-50 px-2.5 py-1 font-medium text-gray-500 ring-1 ring-inset ring-gray-200/70 dark:bg-white/5 dark:text-zinc-400 dark:ring-white/10">
-                                    <i class="pi pi-hourglass text-[10px] text-[#6c5b7b] dark:text-purple-300"></i>
-                                    Vigente al {{ formatDate(quote.valid_until) }}
-                                </span>
-                                <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-medium ring-1 ring-inset"
-                                    :class="quote.views_count
-                                        ? 'bg-emerald-50 text-emerald-600 ring-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-400/25'
-                                        : 'bg-gray-50 text-gray-500 ring-gray-200/70 dark:bg-white/5 dark:text-zinc-400 dark:ring-white/10'">
-                                    <i class="pi pi-eye text-[10px]"></i>
-                                    {{ shareStatusLabel }}
-                                </span>
-                            </div>
-                        </div>
-
-                        <div class="flex shrink-0 flex-wrap items-center gap-2">
-                            <!-- Un solo botón que agrupa: copiar, abrir, WhatsApp e imprimir -->
-                            <button type="button" @click="toggleShareMenu"
-                                class="group inline-flex h-10 items-center gap-2 rounded-full border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-600 shadow-sm transition hover:-translate-y-px hover:border-[#6c5b7b]/30 hover:text-[#6c5b7b] hover:shadow dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300 dark:hover:border-purple-400/40 dark:hover:text-purple-200">
-                                <i class="pi pi-share-alt text-[13px] text-[#6c5b7b] dark:text-purple-300"></i>
-                                <span class="hidden sm:inline">Compartir</span>
-                                <i class="pi pi-angle-down text-[10px] text-gray-400 transition-transform group-hover:translate-y-0.5"></i>
-                            </button>
-                            <Menu ref="shareMenu" :model="shareMenuItems" popup />
-
-                            <Link v-if="quote.status !== 'Pagado'" :href="route('quotes.edit', quote.id)"
-                                class="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-gradient-to-br from-[#7d6a8d] to-[#6c5b7b] px-5 text-sm font-semibold text-white shadow-[0_12px_26px_-16px_rgba(108,91,123,0.95)] transition hover:-translate-y-px hover:from-[#6c5b7b] hover:to-[#5b4c68]">
-                                <i class="pi pi-pencil text-[12px]"></i> Editar
-                            </Link>
-                            <!-- Pagado es un estado contable: se edita regresando a Aceptado -->
-                            <span v-else v-tooltip.top="'Para editar, regresa la cotización a Aceptado'"
-                                class="inline-flex h-10 cursor-default items-center justify-center gap-2 rounded-full border border-dashed border-gray-200 px-4 text-sm font-semibold text-gray-400 dark:border-zinc-700 dark:text-zinc-600">
-                                <i class="pi pi-lock text-[12px]"></i> Editar
-                            </span>
-                        </div>
+                        <Link v-if="quote.status !== 'Pagado'" :href="route('quotes.edit', quote.id)"
+                            class="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--primary-color)] px-5 text-sm font-semibold !text-[var(--primary-text-color)] shadow-[0_12px_26px_-16px_rgba(15,23,42,0.45)] transition hover:-translate-y-px hover:bg-[var(--primary-hover-color)]">
+                            <i class="pi pi-pencil text-[12px]"></i> Editar
+                        </Link>
+                        <!-- Pagado es un estado contable: se edita regresando a Aceptado -->
+                        <span v-else v-tooltip.top="'Para editar, regresa la cotización a Aceptado'"
+                            class="inline-flex h-10 cursor-default items-center justify-center gap-2 rounded-full border border-dashed border-gray-200 px-4 text-sm font-semibold text-gray-400 dark:border-zinc-700 dark:text-zinc-600">
+                            <i class="pi pi-lock text-[12px]"></i> Editar
+                        </span>
                     </div>
                 </div>
-            </header>
+
+                <!-- Veces que el cliente ha abierto el link público -->
+                <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px] sm:text-xs">
+                    <span class="inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 font-medium ring-1 ring-inset"
+                        :class="quote.views_count
+                            ? 'bg-emerald-500/10 text-emerald-600 ring-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-400/30'
+                            : 'bg-gray-50 text-gray-500 ring-gray-200/70 dark:bg-white/5 dark:text-zinc-400 dark:ring-white/10'">
+                        <i class="pi pi-eye text-[10px]"></i>
+                        {{ shareStatusLabel }}
+                    </span>
+                </div>
+            </div>
 
             <!-- ══ Avance de la cotización ══════════════════════════════ -->
             <section class="mt-4 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 sm:p-5">
@@ -749,7 +696,7 @@ const paidProgress = computed(() => {
                     <div class="relative grid grid-cols-4">
                         <div v-for="(stage, index) in stages" :key="stage.id" class="flex min-w-0 flex-col items-center text-center">
                             <button type="button" @click="changeQuoteStatus(stage.id)" :disabled="!canUpdateTo(stage.id)"
-                                :class="[stepClasses(stage, index), isUpdatingStatus && canUpdateTo(stage.id) ? 'opacity-60' : '']">
+                                :class="[stepClasses(index), isUpdatingStatus && canUpdateTo(stage.id) ? 'opacity-60' : '']">
                                 <span v-if="canUpdateTo(stage.id)"
                                     class="pointer-events-none absolute -top-9 left-1/2 z-20 hidden -translate-x-1/2 whitespace-nowrap rounded-xl bg-gray-900 px-2.5 py-1 text-[10px] font-bold text-white opacity-0 shadow-lg transition-opacity duration-200 group-hover:opacity-100 sm:block dark:bg-white dark:text-gray-900">
                                     Cambiar a {{ stage.label }}
@@ -758,10 +705,11 @@ const paidProgress = computed(() => {
                                 <i v-else :class="stage.icon" class="text-xs"></i>
                             </button>
 
-                            <p class="mt-2" :class="stepLabelClasses(index)">{{ stage.label }}</p>
+                            <p class="relative z-10 mt-2 inline-flex max-w-full items-center justify-center rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ring-1 ring-inset transition-colors"
+                                :class="stepLabelClasses(index)">{{ stage.label }}</p>
 
                             <button v-if="index <= currentStageIndex" type="button" @click="openDateEditor(stage)"
-                                class="mt-1 inline-flex max-w-full items-center gap-1 rounded-full px-2 py-1 text-[9px] font-semibold text-gray-400 transition hover:bg-[#6c5b7b]/10 hover:text-[#6c5b7b] dark:text-zinc-500 dark:hover:bg-white/10 dark:hover:text-purple-300">
+                                class="mt-1 inline-flex max-w-full items-center gap-1 rounded-full px-2 py-1 text-[9px] font-semibold text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 dark:text-zinc-500 dark:hover:bg-white/10 dark:hover:text-zinc-200">
                                 <i class="pi pi-calendar text-[8px]"></i>
                                 <span class="truncate capitalize">{{ stage.date ? formatDateShort(stage.date) : 'Definir' }}</span>
                             </button>
@@ -960,6 +908,7 @@ const paidProgress = computed(() => {
                                         <i class="pi pi-eye mr-1 text-[9px]"></i> Visible para el cliente
                                     </p>
                                     <Button type="submit" label="Responder" icon="pi pi-send" size="small" rounded
+                                        class="font-semibold !text-[var(--primary-text-color)]"
                                         :loading="replyForm.processing" :disabled="!replyForm.body" />
                                 </div>
                             </form>
@@ -1116,7 +1065,7 @@ const paidProgress = computed(() => {
                             <div v-else class="rounded-xl border border-dashed border-gray-200 bg-gray-50/60 px-4 py-7 text-center dark:border-zinc-700 dark:bg-white/[0.03]">
                                 <i class="pi pi-wallet mb-2 block text-2xl text-gray-300 dark:text-zinc-600"></i>
                                 <p class="text-xs text-gray-500 dark:text-zinc-400">Aún no hay pagos registrados.</p>
-                                <Button v-if="['Aceptado', 'Pagado'].includes(quote.status)" @click="openPaymentDialog" label="Registrar primer pago" text size="small" class="mt-1 !text-emerald-600 dark:!text-emerald-400" />
+                                <Button v-if="['Aceptado', 'Pagado'].includes(quote.status)" @click="openPaymentDialog" label="Registrar primer pago" text size="small" class="mt-1 font-semibold !text-emerald-600 dark:!text-emerald-400" />
                             </div>
 
                             <!-- Menú contextual para las opciones del pago -->
@@ -1151,7 +1100,7 @@ const paidProgress = computed(() => {
                                 </label>
 
                                 <div v-if="invoiceForm.invoice_file" class="animate-fade-in-up mt-3">
-                                    <Button type="submit" label="Subir archivo" icon="pi pi-upload" class="w-full !rounded-xl" :loading="invoiceForm.processing" />
+                                    <Button type="submit" label="Subir archivo" icon="pi pi-upload" class="w-full !rounded-xl font-semibold !text-[var(--primary-text-color)]" :loading="invoiceForm.processing" />
                                 </div>
                                 <p v-if="invoiceForm.errors.invoice_file" class="mt-2 text-center text-[10px] text-red-500">{{ invoiceForm.errors.invoice_file }}</p>
                                 <ProgressBar v-if="invoiceForm.progress" :value="invoiceForm.progress.percentage" class="mt-3 !h-1" :showValue="false" />
@@ -1244,9 +1193,9 @@ const paidProgress = computed(() => {
             </form>
             <template #footer>
                 <div class="mt-4 flex w-full justify-end gap-2">
-                    <Button label="Cancelar" text severity="secondary" @click="closePaymentDialog" class="!rounded-xl font-medium" />
+                    <Button label="Cancelar" text severity="secondary" @click="closePaymentDialog" class="!rounded-xl font-semibold" />
                     <Button :label="isEditingPayment ? 'Actualizar' : 'Guardar'" icon="pi pi-check" @click="submitPayment" :loading="paymentForm.processing"
-                        class="!rounded-xl !border-emerald-600 !bg-emerald-600 font-medium hover:!border-emerald-700 hover:!bg-emerald-700" />
+                        class="!rounded-xl !border-emerald-600 !bg-emerald-600 font-semibold !text-[var(--primary-text-color)] hover:!border-emerald-700 hover:!bg-emerald-700" />
                 </div>
             </template>
         </Dialog>
@@ -1279,8 +1228,9 @@ const paidProgress = computed(() => {
             </form>
             <template #footer>
                 <div class="mt-4 flex w-full justify-end gap-2">
-                    <Button label="Cancelar" text severity="secondary" @click="isDateDialogVisible = false" class="!rounded-xl font-medium" />
-                    <Button label="Guardar" icon="pi pi-check" @click="submitDateChange" :loading="dateForm.processing" class="!rounded-xl font-medium" />
+                    <Button label="Cancelar" text severity="secondary" @click="isDateDialogVisible = false" class="!rounded-xl font-semibold" />
+                    <Button label="Guardar" icon="pi pi-check" @click="submitDateChange" :loading="dateForm.processing"
+                        class="!rounded-xl font-semibold !text-[var(--primary-text-color)]" />
                 </div>
             </template>
         </Dialog>

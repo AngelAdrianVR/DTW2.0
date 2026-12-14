@@ -25,6 +25,7 @@ class Quote extends Model implements HasMedia
         'amount',
         'accepted_subtotal',
         'amount_usd',
+        'currency',
         'status',
         'origin',
         'valid_until',
@@ -34,6 +35,7 @@ class Quote extends Model implements HasMedia
         'show_process',
         'show_benefits',
         'show_bank_info',
+        'bank_account_id',
         'show_tax_breakdown',
         'budgeted_hours',
         'needs_invoice',
@@ -53,6 +55,14 @@ class Quote extends Model implements HasMedia
         'employees',
         'calculator_payload',
         'locale',
+    ];
+
+    /**
+     * Moneda por defecto. Las cotizaciones nuevas sin moneda explícita siguen
+     * siendo en pesos, igual que antes de existir la columna.
+     */
+    protected $attributes = [
+        'currency' => 'MXN',
     ];
 
     protected $casts = [
@@ -250,6 +260,14 @@ class Quote extends Model implements HasMedia
     public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class);
+    }
+
+    /**
+     * Cuenta bancaria que se imprime cuando `show_bank_info` está activo.
+     */
+    public function bankAccount(): BelongsTo
+    {
+        return $this->belongsTo(BankAccount::class);
     }
 
     public function user(): BelongsTo
