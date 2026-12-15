@@ -12,10 +12,10 @@ use Illuminate\Support\Str;
 /**
  * Avisos de lo que pasa en el link público de una cotización.
  *
- * El cliente no tiene cuenta: cuando acepta, rechaza, comenta o abre el link,
- * aquí se decide a quién avisarle en el panel (al dueño de la cotización y a los
+ * El cliente no tiene cuenta: cuando acepta, rechaza o comenta, aquí se decide
+ * a quién avisarle en el panel (al dueño de la cotización y a los
  * administradores, sin repetir a nadie) y se guarda el aviso que alimenta la
- * campana del navbar.
+ * campana del navbar. Abrir el link no genera aviso.
  */
 class QuoteNotifier
 {
@@ -58,21 +58,6 @@ class QuoteNotifier
                 $this->code($quote),
                 Str::limit(trim((string) $body), 90) ?: 'sin texto',
             ),
-        );
-    }
-
-    /**
-     * Sólo se manda una vez por cotización: el llamador verifica que sea la
-     * primera visita (`viewed_at` vacío), así no suena la campana cada vez que
-     * el cliente abre el mismo link.
-     */
-    public function viewed(Quote $quote): void
-    {
-        $this->notify(
-            $quote,
-            QuoteActivityNotification::KIND_VIEWED,
-            'Abrieron tu cotización',
-            sprintf('%s abrió %s. Es buen momento para darle seguimiento.', $this->clientName($quote), $this->code($quote)),
         );
     }
 

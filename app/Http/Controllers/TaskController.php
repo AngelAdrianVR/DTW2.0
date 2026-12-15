@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Project;
 use App\Models\Task;
+use App\Models\TaskActivity;
 use App\Models\TimeLog;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -52,9 +53,14 @@ class TaskController extends Controller
             'start_date' => 'nullable|date',
             'end_date' => 'nullable|date',
             'is_high_priority' => 'boolean',
+            'activities' => 'nullable|array',
+            'activities.*.title' => 'nullable|string|max:255',
+            'activities.*.is_done' => 'boolean',
         ]);
 
         $task = Task::create($validated + ['status' => 'Pendiente']);
+
+        $this->syncActivities($task, $validated['activities'] ?? []);
 
         $task->project->members()->syncWithoutDetaching([$validated['assigned_to']]);
         $this->updateProjectAutomatedStatus($task->project);
@@ -73,6 +79,10 @@ class TaskController extends Controller
             'start_date' => 'nullable|date',
             'end_date' => 'nullable|date',
             'is_high_priority' => 'boolean',
+            'activities' => 'nullable|array',
+            'activities.*.id' => 'nullable|integer',
+            'activities.*.title' => 'nullable|string|max:255',
+            'activities.*.is_done' => 'boolean',
             'time_logs' => 'nullable|array',
             'time_logs.*.id' => 'required|exists:time_logs,id',
             // FIX: Se permite que los minutos sean nulos, vital para guardar tareas que están "En proceso"
@@ -81,12 +91,20 @@ class TaskController extends Controller
 
         $task->update([
             'title' => $validated['title'],
-            'description' => $validated['description'] ?? null,
+            // El formulario ya no edita la descripción: se conserva la histórica
+            // si no viene en la petición.
+            'description' => array_key_exists('description', $validated)
+                ? $validated['description']
+                : $task->description,
             'assigned_to' => $validated['assigned_to'],
             'start_date' => $validated['start_date'] ?? null,
             'end_date' => $validated['end_date'] ?? null,
             'is_high_priority' => $validated['is_high_priority'] ?? false,
         ]);
+
+        if (array_key_exists('activities', $validated)) {
+            $this->syncActivities($task, $validated['activities'] ?? []);
+        }
 
         $task->project->members()->syncWithoutDetaching([$validated['assigned_to']]);
 
@@ -128,6 +146,59 @@ class TaskController extends Controller
         $this->updateProjectAutomatedStatus($project);
 
         return redirect()->back()->with('success', 'Tarea eliminada exitosamente.');
+    }
+
+    /**
+     * Guarda el checklist de la tarea: actualiza las existentes (si el id
+     * pertenece a la tarea), crea las nuevas y elimina las que se quitaron.
+     * Los renglones sin título se ignoran.
+     *
+     * @param  array<int, array<string, mixed>>  $activities
+     */
+    private function syncActivities(Task $task, array $activities): void
+    {
+        $existing = $task->activities()->get()->keyBy('id');
+        $keptIds = [];
+
+        foreach (array_values($activities) as $position => $activity) {
+            $title = trim((string) ($activity['title'] ?? ''));
+
+            if ($title === '') {
+                continue;
+            }
+
+            $data = [
+                'title' => $title,
+                'is_done' => (bool) ($activity['is_done'] ?? false),
+                'sort_order' => $position,
+            ];
+
+            $current = isset($activity['id']) ? $existing->get((int) $activity['id']) : null;
+
+            if ($current) {
+                $current->update($data);
+                $keptIds[] = $current->id;
+            } else {
+                $created = $task->activities()->create($data);
+                $keptIds[] = $created->id;
+            }
+        }
+
+        $existing->except($keptIds)->each->delete();
+    }
+
+    /**
+     * Marca o desmarca una actividad sin abrir el modal (checklist de la tarjeta).
+     */
+    public function toggleActivity(Task $task, TaskActivity $activity)
+    {
+        $this->authorize('update', $task);
+
+        abort_if($activity->task_id !== $task->id, 404);
+
+        $activity->update(['is_done' => ! $activity->is_done]);
+
+        return redirect()->back();
     }
 
     public function updateStatus(Request $request, Task $task)

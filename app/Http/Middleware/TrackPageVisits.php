@@ -37,6 +37,7 @@ class TrackPageVisits
         'user',
         'profile',
         'sanctum',
+        'sesion',
         'public',
         'vendor',
         '_ignition',

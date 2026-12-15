@@ -31,6 +31,8 @@ const props = defineProps({
     currency: { type: String, default: 'MXN' },
     // null = se deduce de data.accepted_at
     accepted: { type: Boolean, default: null },
+    // La vista previa de edición la oculta para no descuadrar el encabezado.
+    showAcceptedLabel: { type: Boolean, default: true },
     // Activa la selección de servicios dentro del documento (link público).
     selectable: { type: Boolean, default: false },
     // Ids elegidos. `null` = la hoja sólo refleja lo ya guardado.
@@ -51,14 +53,53 @@ const items = computed(() =>
 );
 
 const usesItems = computed(() => hasItemPricing(items.value));
+// El documento puede imprimir un solo precio por servicio (sin cantidad ni
+// precio unitario). Las cotizaciones anteriores no traen el campo: se asume
+// encendido.
+const showQuantities = computed(() => props.data.show_item_quantities !== false);
 const isAccepted = computed(() =>
     props.accepted === null ? Boolean(props.data.accepted_at) : props.accepted,
 );
 
+/**
+ * Nombre del servicio que incluye a `item`. El servidor manda
+ * `included_in_name`; en el borrador del formulario se enriquece con
+ * `rowsWithIncludedNames()` y, si falta, se busca por id.
+ */
+const includedInName = (item) => {
+    if (!item) return null;
+
+    const direct = String(item.included_in_name || '').trim();
+
+    if (direct !== '') {
+        return direct;
+    }
+
+    if (!item.included_in_item_id) {
+        return null;
+    }
+
+    const parent = items.value.find((row) => String(row.id) === String(item.included_in_item_id));
+    const name = String(parent?.name || '').trim();
+
+    return name !== '' ? name : null;
+};
+
+/** Servicio que incluye a `item` si sigue en la lista. */
+const includedParentOf = (item) => {
+    if (!item?.included_in_item_id) return null;
+
+    return items.value.find((row) => String(row.id) === String(item.included_in_item_id)) || null;
+};
+
+/** Servicios «incluidos en» `item`. */
+const includedChildrenOf = (item) =>
+    items.value.filter((row) => row.included_in_item_id && String(row.included_in_item_id) === String(item.id));
+
 // --- SELECCIÓN ---
 // `selectedIds` es la selección que hay que pintar y cobrar: la manda el link
-// público (viva) o el PDF (`?items=`). Si llega `null`, la hoja sólo refleja lo
-// que ya quedó guardado en la cotización.
+// público (viva). Si llega `null`, la hoja sólo refleja lo que ya quedó
+// guardado en la cotización.
 const hasExplicitSelection = computed(() => Array.isArray(props.selectedIds));
 const chosenIds = computed(() => new Set((props.selectedIds || []).map((id) => String(id))));
 // Los checkbox sólo se dibujan cuando la hoja se puede editar (link público).
@@ -108,26 +149,88 @@ const selectionNote = computed(() => {
     return `${count} de ${items.value.length} servicios autorizados`;
 });
 
+/**
+ * Marca o suelta un servicio. Un incluido no puede ir sin el servicio que lo
+ * incluye: al soltar al padre se van sus incluidos (salvo los obligatorios),
+ * al llevar un incluido el padre entra con él y, al volver a marcar al padre,
+ * sus incluidos regresan seleccionados por defecto.
+ */
 const toggleItem = (item) => {
     if (!selectionEditable.value || item?.is_required) return;
 
     const current = props.selectedIds || [];
-    const next = isChosen(item)
-        ? current.filter((id) => String(id) !== String(item.id))
-        : [...current, item.id];
+    const next = new Set(current.map((id) => String(id)));
+    const itemKey = String(item.id);
 
-    emit('update:selectedIds', next);
+    if (isChosen(item)) {
+        // Si un servicio obligatorio va incluido en este, el padre no se suelta.
+        if (includedChildrenOf(item).some((child) => child.is_required)) {
+            return;
+        }
+
+        next.delete(itemKey);
+        includedChildrenOf(item).forEach((child) => next.delete(String(child.id)));
+
+        // Si este servicio es a su vez incluido y ya nadie más lo usa, el padre
+        // sale con él para no cobrar un servicio sin su incluido.
+        const parent = includedParentOf(item);
+
+        if (parent) {
+            const parentStillNeeded = includedChildrenOf(parent).some(
+                (child) => String(child.id) !== itemKey && isChosen(child) && next.has(String(child.id)),
+            );
+
+            if (!parentStillNeeded) {
+                next.delete(String(parent.id));
+            }
+        }
+    } else {
+        next.add(itemKey);
+
+        // Volver a marcar al padre trae de vuelta a sus incluidos.
+        includedChildrenOf(item).forEach((child) => next.add(String(child.id)));
+
+        const parent = includedParentOf(item);
+
+        if (parent) {
+            next.add(String(parent.id));
+        }
+    }
+
+    // Devolver los ids con su tipo original (el link público compara con ===).
+    emit(
+        'update:selectedIds',
+        [...next].map((id) => items.value.find((row) => String(row.id) === id)?.id ?? id),
+    );
 };
 
 /** Seleccionar todo / quitar todo. Los obligatorios nunca se sueltan. */
 const toggleAll = () => {
     if (!selectionEditable.value) return;
 
+    if (!allChosen.value) {
+        emit('update:selectedIds', items.value.map((item) => item.id));
+        return;
+    }
+
+    const keep = new Set(
+        items.value.filter((item) => item.is_required).map((item) => String(item.id)),
+    );
+
+    // Un obligatorio que va incluido en otro servicio arrastra a su padre.
+    items.value.forEach((item) => {
+        if (!item.is_required) return;
+
+        const parent = includedParentOf(item);
+
+        if (parent) {
+            keep.add(String(parent.id));
+        }
+    });
+
     emit(
         'update:selectedIds',
-        allChosen.value
-            ? items.value.filter((item) => item.is_required).map((item) => item.id)
-            : items.value.map((item) => item.id),
+        items.value.filter((item) => keep.has(String(item.id))).map((item) => item.id),
     );
 };
 
@@ -191,6 +294,11 @@ const grandTotal = computed(() =>
 );
 
 const formatCurrency = (value) => formatMoney(value, props.currency);
+
+// Cuenta elegida para imprimir. Las cotizaciones anteriores se asignaron a la
+// cuenta que ya estaba fija en la migración, así que aquí no hay valores
+// escondidos: si no hay cuenta, el bloque simplemente no se pinta.
+const bankAccount = computed(() => props.data.bank_account || null);
 
 // --- TEXTOS DEL ENCABEZADO ---
 const folio = computed(() => `COT-${String(props.quoteId).padStart(4, '0')}`);
@@ -259,7 +367,7 @@ const cleanDescription = computed(() => {
                         <span class="doc-chip doc-chip--brand font-mono">{{ folio }}</span>
                         <span class="doc-chip">Emitida {{ formattedCreatedAt }}</span>
                         <span class="doc-chip">Vence {{ validUntilFormatted }}</span>
-                        <span v-if="isAccepted" class="doc-chip doc-chip--ok">
+                        <span v-if="isAccepted && showAcceptedLabel" class="doc-chip doc-chip--ok">
                             <i class="pi pi-check text-[7px]"></i>
                             Autorizada {{ acceptedAtFormatted }}
                         </span>
@@ -313,10 +421,10 @@ const cleanDescription = computed(() => {
                 </div>
             </section>
             <!-- SERVICIOS -->
-            <section class="mt-5">
+            <section v-if="items.length" class="mt-5">
                 <div class="flex flex-wrap items-end justify-between gap-2 border-b border-gray-200 pb-1.5">
                     <h3 class="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-800">
-                        Servicios cotizados
+                        Servicios
                     </h3>
                     <!-- En el PDF no hay controles: se deja constancia escrita de lo autorizado -->
                     <span
@@ -348,8 +456,8 @@ const cleanDescription = computed(() => {
                                 <th v-if="selectionEditable" class="w-8 px-2 py-1.5 print:hidden"></th>
                                 <th class="w-7 px-1 py-1.5 text-[8px] font-bold uppercase tracking-wider text-gray-400">#</th>
                                 <th class="px-2 py-1.5 text-[8px] font-bold uppercase tracking-wider text-gray-400">Servicio</th>
-                                <th class="w-9 px-1 py-1.5 text-center text-[8px] font-bold uppercase tracking-wider text-gray-400">Cant.</th>
-                                <th class="w-16 px-2 py-1.5 text-right text-[8px] font-bold uppercase tracking-wider text-gray-400">P. Unit.</th>
+                                <th v-if="showQuantities" class="w-9 px-1 py-1.5 text-center text-[8px] font-bold uppercase tracking-wider text-gray-400">Cant.</th>
+                                <th v-if="showQuantities" class="w-16 px-2 py-1.5 text-right text-[8px] font-bold uppercase tracking-wider text-gray-400">P. Unit.</th>
                                 <th class="w-20 px-2 py-1.5 text-right text-[8px] font-bold uppercase tracking-wider text-gray-400">Importe</th>
                             </tr>
                         </thead>
@@ -395,7 +503,9 @@ const cleanDescription = computed(() => {
                                         {{ item.description }}
                                     </p>
                                     <div class="mt-1 flex flex-wrap gap-1">
-                                        <span v-if="isIncluded(item)" class="doc-badge doc-badge--brand">Incluido</span>
+                                        <span v-if="isIncluded(item)" class="doc-badge doc-badge--brand">
+                                            {{ includedInName(item) ? `Incluido en: ${includedInName(item)}` : 'Incluido' }}
+                                        </span>
                                         <span v-if="item.is_required" class="doc-badge">Obligatorio</span>
                                         <span v-if="!isChosen(item)" class="doc-badge doc-badge--off">
                                             {{ selectionEditable ? 'Fuera del total' : 'No autorizado' }}
@@ -405,10 +515,10 @@ const cleanDescription = computed(() => {
                                         </span>
                                     </div>
                                 </td>
-                                <td class="px-1 py-2 text-center text-[10px] tabular-nums text-gray-600">
+                                <td v-if="showQuantities" class="px-1 py-2 text-center text-[10px] tabular-nums text-gray-600">
                                     {{ item.quantity ?? 1 }}
                                 </td>
-                                <td class="px-2 py-2 text-right text-[10px] tabular-nums text-gray-600">
+                                <td v-if="showQuantities" class="px-2 py-2 text-right text-[10px] tabular-nums text-gray-600">
                                     <template v-if="isIncluded(item)">—</template>
                                     <template v-else>{{ formatCurrency(item.unit_price) }}</template>
                                 </td>
@@ -444,7 +554,7 @@ const cleanDescription = computed(() => {
             <!-- ALCANCES Y NOTAS / DESCRIPCIÓN -->
             <section v-if="!items.length || data.description" class="mt-5 break-inside-avoid">
                 <h3 class="border-b border-gray-200 pb-1 text-[10px] font-bold uppercase tracking-[0.18em] text-gray-800">
-                    {{ items.length ? 'Alcances y Notas' : 'Descripción de los servicios' }}
+                    {{ items.length ? 'Alcances y Notas' : 'Servicios' }}
                 </h3>
                 <div
                     class="contenido-html mt-1.5 text-[11px] leading-relaxed text-gray-800"
@@ -501,19 +611,23 @@ const cleanDescription = computed(() => {
                         </p>
                     </div>
 
-                    <div v-if="data.show_bank_info" class="rounded-xl border border-[#ece8f1] bg-[#faf9fc] p-3">
+                    <div v-if="data.show_bank_info && bankAccount" class="rounded-xl border border-[#ece8f1] bg-[#faf9fc] p-3">
                         <h4 class="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-[#6c5b7b]">
                             <i class="pi pi-credit-card text-[8px]"></i> Datos bancarios
                         </h4>
                         <div class="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[10px] text-gray-600">
                             <span class="text-gray-400">Banco:</span>
-                            <span class="font-bold text-gray-900">NU México</span>
+                            <span class="font-bold text-gray-900">{{ bankAccount.bank_name }}</span>
                             <span class="text-gray-400">Beneficiario:</span>
-                            <span>Miguel Osvaldo Vázquez Rodríguez</span>
-                            <span class="text-gray-400">Cuenta:</span>
-                            <span>00017049244</span>
-                            <span class="text-gray-400">CLABE:</span>
-                            <span class="font-bold text-gray-900">638180000170492445</span>
+                            <span>{{ bankAccount.account_holder }}</span>
+                            <template v-if="bankAccount.account_number">
+                                <span class="text-gray-400">Cuenta:</span>
+                                <span>{{ bankAccount.account_number }}</span>
+                            </template>
+                            <template v-if="bankAccount.clabe">
+                                <span class="text-gray-400">CLABE:</span>
+                                <span class="font-bold text-gray-900">{{ bankAccount.clabe }}</span>
+                            </template>
                         </div>
                     </div>
                 </div>
@@ -565,7 +679,7 @@ const cleanDescription = computed(() => {
                             <span v-if="data.show_tax_breakdown && isrRetention > 0">
                                 IVA incluido. Retención ISR (RESICO) aplicada. Moneda: {{ currencyLabel }}.
                             </span>
-                            <span v-else-if="data.show_tax_breakdown && data.needs_invoice">
+                            <span v-else-if="data.needs_invoice">
                                 IVA incluido. Moneda: {{ currencyLabel }}.
                             </span>
                             <span v-else>Más IVA. Moneda: {{ currencyLabel }}.</span>

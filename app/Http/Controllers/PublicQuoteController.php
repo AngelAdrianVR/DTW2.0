@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Quote;
+use App\Models\QuoteItem;
 use App\Models\QuoteResponse;
 use App\Services\QuoteNotifier;
 use App\Services\QuoteTotalsService;
@@ -28,16 +29,16 @@ class PublicQuoteController extends Controller
 
     public function show(Request $request, Quote $quote)
     {
-        // Abrir el link es la señal de que la cotización llegó al cliente: se
-        // avisa a la campana del panel (sólo la primera vez).
-        if ($this->registerView($request, $quote)) {
-            $this->notifier->viewed($quote);
-        }
+        // Abrir el link cuenta la visita y mueve la cotización a "Enviado",
+        // pero no genera aviso: la campana sólo debe sonar cuando el cliente
+        // acepta, rechaza o deja un comentario.
+        $this->registerView($request, $quote);
 
         $quote->load([
             'client:id,name,tax_id,address,regimen_fiscal',
-            'items',
+            'items.includedInItem',
             'responses.user:id,name',
+            'bankAccount',
         ]);
 
         return Inertia::render('Quote/Public/Show', [
@@ -143,58 +144,17 @@ class PublicQuoteController extends Controller
     }
 
     /**
-     * Vista imprimible sin sesión: misma plantilla que usa el panel.
-     *
-     * Acepta `?items=1,2,3` con los conceptos que el cliente tiene marcados en
-     * pantalla. Así el PDF (y el "Guardar como PDF" del navegador) muestra
-     * exactamente lo que autorizó, con el total calculado sólo sobre eso.
-     */
-    public function pdf(Request $request, Quote $quote)
-    {
-        $quote->load('client:id,name,tax_id,address,regimen_fiscal', 'items');
-
-        return Inertia::render('Quote/Public/Print', [
-            'quote' => $this->publicQuote($quote),
-            'selectedIds' => $this->selectionFromRequest($request, $quote),
-        ]);
-    }
-
-    /**
-     * Traduce `?items=` a la lista de ids que el documento debe cobrar.
-     *
-     * Devuelve `null` cuando el parámetro no viene (la hoja usa lo que ya está
-     * guardado) y sólo acepta ids que pertenezcan a esta cotización. Los
-     * conceptos obligatorios siempre quedan dentro, igual que al aceptar.
-     */
-    private function selectionFromRequest(Request $request, Quote $quote): ?array
-    {
-        if (! $request->query->has('items')) {
-            return null;
-        }
-
-        $raw = $request->query('items', '');
-
-        $requested = collect(explode(',', is_array($raw) ? implode(',', $raw) : (string) $raw))
-            ->map(fn ($id) => (int) trim($id))
-            ->filter()
-            ->unique();
-
-        return $quote->items
-            ->filter(fn ($item) => $item->is_required || $requested->contains($item->getKey()))
-            ->map(fn ($item) => $item->getKey())
-            ->values()
-            ->all();
-    }
-
-    /**
      * Marca los conceptos elegidos. Los obligatorios siempre quedan dentro.
+     *
+     * Un servicio incluido no puede ir solo: aceptarlo arrastra al servicio que
+     * lo incluye (misma regla que la hoja pública).
      */
     private function applySelection(Quote $quote, array $selectedIds): void
     {
         $ids = collect($selectedIds)->map(fn ($id) => (int) $id)->unique();
 
-        $items = $quote->items()->get();
-        $hasRequired = $items->contains(fn ($item) => $item->is_required);
+        $items = $quote->items()->get()->keyBy(fn (QuoteItem $item) => $item->getKey());
+        $hasRequired = $items->contains(fn (QuoteItem $item) => $item->is_required);
 
         if ($ids->isEmpty() && ! $hasRequired) {
             throw ValidationException::withMessages([
@@ -202,8 +162,22 @@ class PublicQuoteController extends Controller
             ]);
         }
 
-        foreach ($items as $item) {
-            $item->is_selected = $item->is_required || $ids->contains($item->getKey());
+        $selected = [];
+
+        foreach ($items as $id => $item) {
+            $selected[$id] = $item->is_required || $ids->contains($id);
+        }
+
+        foreach ($items as $id => $item) {
+            $parentId = $item->included_in_item_id;
+
+            if ($selected[$id] && $parentId && $items->has($parentId)) {
+                $selected[$parentId] = true;
+            }
+        }
+
+        foreach ($items as $id => $item) {
+            $item->is_selected = $selected[$id];
             $item->save();
         }
     }
@@ -229,22 +203,18 @@ class PublicQuoteController extends Controller
 
     /**
      * Primera visita: cuenta la vista y, si seguía en "Pendiente", la pasa a
-     * "Enviado". Abrir el link ya es evidencia de que la cotización se envió.
-     *
-     * Devuelve `true` sólo cuando es la primera vez que alguien la abre (nunca
-     * había `viewed_at`): así la campana avisa una sola vez.
+     * "Enviado". Abrir el link ya es evidencia de que la cotización se envió,
+     * pero no dispara ninguna notificación.
      */
-    private function registerView(Request $request, Quote $quote): bool
+    private function registerView(Request $request, Quote $quote): void
     {
         $sessionKey = 'quote_public_viewed_'.$quote->getKey();
 
         if ($request->session()->has($sessionKey)) {
-            return false;
+            return;
         }
 
         $request->session()->put($sessionKey, true);
-
-        $firstView = $quote->viewed_at === null;
 
         $quote->views_count = (int) ($quote->views_count ?? 0) + 1;
         $quote->viewed_at = $quote->viewed_at ?? now();
@@ -257,8 +227,6 @@ class PublicQuoteController extends Controller
         // Ver no es editar: no debe mover `updated_at` ni el orden del panel.
         $quote->timestamps = false;
         $quote->save();
-
-        return $firstView;
     }
 
     private function publicQuote(Quote $quote): Quote

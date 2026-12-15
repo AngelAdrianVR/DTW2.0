@@ -18,12 +18,13 @@ import DataTable from 'primevue/datatable';
 import Column from 'primevue/column';
 import Tag from 'primevue/tag';
 import Card from 'primevue/card';
+import Dropdown from 'primevue/dropdown';
 
 // IMPORTACIONES FALTANTES PARA QUE LA PÁGINA NO FALLE AL CARGAR
 import Toast from 'primevue/toast';
 import IconField from 'primevue/iconfield';
 import InputIcon from 'primevue/inputicon';
-import { copyToClipboard, quoteShareUrl } from '@/utils/quoteShare';
+import { copyToClipboard, quoteShareUrl, quoteWhatsappPhone } from '@/utils/quoteShare';
 
 // --- DIRECTIVES ---
 const vTooltip = Tooltip;
@@ -59,10 +60,13 @@ const selectedQuoteForMenu = ref(null);
 const isPaymentDialogVisible = ref(false);
 const selectedQuoteForPayment = ref(null);
 
-// Variables para búsqueda y ordenamiento
+// Variables para búsqueda, filtro por estado y ordenamiento
 const search = ref(props.filters.search || '');
+const statusFilter = ref(props.filters.status || null);
 const sortField = ref(props.filters.sortField || 'id');
 const sortOrder = ref(props.filters.sortOrder ? Number(props.filters.sortOrder) : -1);
+
+const statusOptions = ['Pendiente', 'Enviado', 'Aceptado', 'Rechazado', 'Pagado'];
 
 // --- FORMS ---
 const paymentForm = useForm({
@@ -78,6 +82,7 @@ const paymentForm = useForm({
 const fetchQuotes = debounce(() => {
     let params = {};
     if (search.value) params.search = search.value;
+    if (statusFilter.value) params.status = statusFilter.value;
     if (sortField.value) params.sortField = sortField.value;
     if (sortOrder.value !== null) params.sortOrder = sortOrder.value;
 
@@ -88,7 +93,7 @@ const fetchQuotes = debounce(() => {
 }, 300);
 
 // --- WATCHERS & EVENTS ---
-watch(search, () => {
+watch([search, statusFilter], () => {
     fetchQuotes();
 });
 
@@ -154,11 +159,6 @@ const menuItems = computed(() => {
             visible: quote.status === 'Aceptado' && !quote.project_id
         },
         {
-            label: 'Imprimir',
-            icon: 'pi pi-print',
-            command: () => window.open(route('quotes.print', quote.id), '_blank')
-        },
-        {
             label: 'Enviar por WhatsApp',
             icon: 'pi pi-whatsapp',
             command: () => shareByWhatsApp(quote),
@@ -208,7 +208,7 @@ const toggleMenu = (event, quote) => {
 const shareByWhatsApp = (quote) => {
     if (!quote.public_url) return;
 
-    window.open(quoteShareUrl(quote, quote.public_url, quote.client_phone), '_blank', 'noopener');
+    window.open(quoteShareUrl(quote, quote.public_url, quoteWhatsappPhone(quote)), '_blank', 'noopener');
 };
 
 const copyQuoteLink = async (quote) => {
@@ -295,9 +295,12 @@ const onRowClick = (event) => {
 const rowClass = () => 'cursor-pointer hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition-colors';
 
 // --- HELPERS ---
-const formatCurrency = (value) => {
+const formatCurrency = (value, currency = 'MXN') => {
     if (value === null || isNaN(value)) value = 0;
-    return new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(value);
+    const code = currency === 'USD' ? 'USD' : 'MXN';
+    const locale = code === 'USD' ? 'en-US' : 'es-MX';
+
+    return new Intl.NumberFormat(locale, { style: 'currency', currency: code }).format(value);
 };
 
 const formatDate = (value) => {
@@ -346,15 +349,19 @@ const getStatusIcon = (status) => {
 
                 <div class="bg-white dark:bg-zinc-900 shadow-sm border border-gray-100 dark:border-zinc-800 rounded-2xl p-4 md:p-6 overflow-hidden">
                     <div class="flex justify-between items-center flex-wrap gap-4 mb-4">
-                        <IconField class="w-full md:w-1/3">
-                            <InputIcon class="pi pi-search text-gray-400" />
-                            <InputText 
-                                v-model="search" 
-                                placeholder="Buscar por Folio, Cliente, Título..." 
-                                class="w-full" 
-                            />
-                        </IconField>
-                        <Link :href="route('quotes.create')">
+                        <div class="flex w-full flex-col gap-3 md:w-auto md:flex-1 md:flex-row md:items-center">
+                            <IconField class="w-full md:max-w-xs">
+                                <InputIcon class="pi pi-search text-gray-400" />
+                                <InputText
+                                    v-model="search"
+                                    placeholder="Buscar por Folio, Cliente, Título..."
+                                    class="w-full"
+                                />
+                            </IconField>
+                            <Dropdown v-model="statusFilter" :options="statusOptions" placeholder="Todos los estados"
+                                showClear class="w-full md:w-48" />
+                        </div>
+                        <Link :href="route('quotes.create')" class="shrink-0">
                             <Button label="Crear Cotización" icon="pi pi-plus" class="!text-[var(--primary-text-color)]" />
                         </Link>
                     </div>
@@ -387,11 +394,11 @@ const getStatusIcon = (status) => {
                                 <template #body="{ data }">
                                     <div class="flex items-center justify-end gap-2">
                                         <span v-if="data.needs_invoice" class="text-[9px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-bold" v-tooltip.top="'Incluye 16% de IVA interno'">+IVA</span>
-                                        <span class="font-semibold text-gray-800 dark:text-zinc-200">{{ formatCurrency(data.final_amount) }}</span>
+                                        <span class="font-semibold text-gray-800 dark:text-zinc-200">{{ formatCurrency(data.final_amount, data.currency) }}</span>
                                         <i v-if="data.percentage_discount && data.percentage_discount > 0"
                                            class="pi pi-info-circle text-gray-400 cursor-pointer"
                                            v-tooltip.left="{
-                                               value: `Subtotal: ${formatCurrency(data.amount)} \n Descuento: ${data.percentage_discount}%`,
+                                               value: `Subtotal: ${formatCurrency(data.amount, data.currency)} \n Descuento: ${data.percentage_discount}%`,
                                                escape: false,
                                                class: 'custom-tooltip'
                                            }">
@@ -402,14 +409,14 @@ const getStatusIcon = (status) => {
                             <!-- Se agregó field="total_paid" para que identifique el campo en BD -->
                             <Column field="total_paid" header="Pagado" sortable class="text-right">
                                 <template #body="{ data }">
-                                    <span class="text-emerald-600 dark:text-emerald-400 font-medium">{{ formatCurrency(data.total_paid) }}</span>
+                                    <span class="text-emerald-600 dark:text-emerald-400 font-medium">{{ formatCurrency(data.total_paid, data.currency) }}</span>
                                 </template>
                             </Column>
                             <!-- Se agregó field="balance" para el saldo calculado -->
                             <Column field="balance" header="Saldo" sortable class="text-right">
                                 <template #body="{ data }">
                                     <span class="font-bold" :class="[(data.final_amount - (data.total_paid || 0)) > 0.01 ? 'text-red-600 dark:text-red-400' : 'text-gray-400 dark:text-zinc-500']">
-                                        {{ formatCurrency(data.final_amount - (data.total_paid || 0)) }}
+                                        {{ formatCurrency(data.final_amount - (data.total_paid || 0), data.currency) }}
                                     </span>
                                 </template>
                             </Column>
@@ -454,15 +461,15 @@ const getStatusIcon = (status) => {
                                 <ul class="space-y-2 text-sm text-gray-600 dark:text-zinc-400">
                                     <li class="flex justify-between border-t border-gray-100 dark:border-zinc-800 pt-2 mt-2 items-center">
                                         <span class="font-bold flex items-center">Monto <span v-if="quote.needs_invoice" class="text-[9px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded ml-1.5 font-bold">+IVA</span></span>
-                                        <span class="font-bold text-blue-600 dark:text-blue-400">{{ formatCurrency(quote.final_amount) }}</span>
+                                        <span class="font-bold text-blue-600 dark:text-blue-400">{{ formatCurrency(quote.final_amount, quote.currency) }}</span>
                                     </li>
                                      <li class="flex justify-between">
                                         <span class="text-emerald-600 dark:text-emerald-400">Pagado:</span>
-                                        <span class="text-emerald-600 dark:text-emerald-400">{{ formatCurrency(quote.total_paid) }}</span>
+                                        <span class="text-emerald-600 dark:text-emerald-400">{{ formatCurrency(quote.total_paid, quote.currency) }}</span>
                                     </li>
                                     <li class="flex justify-between">
                                         <span class="font-semibold" :class="[(quote.final_amount - (quote.total_paid || 0)) > 0.01 ? 'text-red-600 dark:text-red-400' : 'text-gray-700 dark:text-zinc-400']">Saldo:</span>
-                                        <span class="font-semibold" :class="[(quote.final_amount - (quote.total_paid || 0)) > 0.01 ? 'text-red-600 dark:text-red-400' : 'text-gray-700 dark:text-zinc-400']">{{ formatCurrency(quote.final_amount - (quote.total_paid || 0)) }}</span>
+                                        <span class="font-semibold" :class="[(quote.final_amount - (quote.total_paid || 0)) > 0.01 ? 'text-red-600 dark:text-red-400' : 'text-gray-700 dark:text-zinc-400']">{{ formatCurrency(quote.final_amount - (quote.total_paid || 0), quote.currency) }}</span>
                                     </li>
                                 </ul>
                             </template>

@@ -54,6 +54,10 @@ class MigrateLegacyQuotes extends Command
             $newDb = DB::connection('mysql');
 
             $newDb->transaction(function () use ($oldDb, $newDb) {
+                // Las cotizaciones legadas que ya mostraban datos bancarios se
+                // quedan con la cuenta predeterminada del catálogo.
+                $defaultBankAccountId = $newDb->table('bank_accounts')->orderBy('id')->value('id');
+
                 $this->line('');
                 $this->info('Migrando cotizaciones...');
                 $old_quotes = $oldDb->table('quotes')->orderBy('id')->get();
@@ -119,6 +123,7 @@ class MigrateLegacyQuotes extends Command
                         'show_process' => $quote->show_process,
                         'show_benefits' => $quote->show_benefits,
                         'show_bank_info' => $quote->show_bank_info,
+                        'bank_account_id' => $quote->show_bank_info ? $defaultBankAccountId : null,
                         'created_at' => $quote->created_at,
                         'updated_at' => $quote->updated_at,
                     ]);

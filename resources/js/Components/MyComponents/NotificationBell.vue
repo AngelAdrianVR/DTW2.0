@@ -7,9 +7,9 @@ import axios from 'axios';
  * Campana de notificaciones del navbar (vive junto al modo oscuro).
  *
  * No es una vista: es un panel que se abre encima del navbar. Muestra lo que
- * hizo el cliente con las cotizaciones (abrió, aceptó, rechazó o comentó) y al
- * dar clic en un aviso lleva a la cotización. Se refresca sola cada 45 segundos
- * y también en cada navegación del panel.
+ * hizo el cliente con las cotizaciones (aceptó, rechazó o comentó) y al dar
+ * clic en un aviso lleva a la cotización. Se refresca sola cada 45 segundos y
+ * también en cada navegación del panel.
  */
 const page = usePage();
 

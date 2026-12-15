@@ -9,6 +9,7 @@ import reveal from './directives/reveal';
 import PageCurtain from './Components/Landing/PageCurtain.vue';
 import CempasuchilCurtain from './Components/Landing/CempasuchilCurtain.vue';
 import SnowCurtain from './Components/Landing/SnowCurtain.vue';
+import SessionKeepAlive from './Components/SessionKeepAlive.vue';
 
 // Importa PrimeVue y su configuración
 import PrimeVue from 'primevue/config';
@@ -55,9 +56,10 @@ createInertiaApp({
     resolve: (name) => resolvePageComponent(`./Pages/${name}.vue`, import.meta.glob('./Pages/**/*.vue')),
     setup({ el, App, props, plugin }) {
         // La cortina de transición se monta junto a la página (no dentro) para
-        // que sobreviva a cada navegación de Inertia.
+        // que sobreviva a cada navegación de Inertia. SessionKeepAlive mantiene
+        // viva la sesión mientras haya un usuario autenticado.
         const Root = {
-            render: () => h(Fragment, [h(App, props), h(PageCurtain), h(CempasuchilCurtain), h(SnowCurtain)]),
+            render: () => h(Fragment, [h(App, props), h(PageCurtain), h(CempasuchilCurtain), h(SnowCurtain), h(SessionKeepAlive)]),
         };
 
         const vueApp = createApp(Root);

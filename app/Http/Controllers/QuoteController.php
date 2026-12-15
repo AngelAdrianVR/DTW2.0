@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Mail\LeadNotification;
+use App\Models\BankAccount;
 use App\Models\Client;
 use App\Models\ClientPayment;
 use App\Models\Project;
@@ -25,17 +26,19 @@ class QuoteController extends Controller
     {
         $this->authorize('viewAny', Quote::class);
 
-        $filters = $request->only(['search', 'sortField', 'sortOrder']);
+        $filters = $request->only(['search', 'status', 'sortField', 'sortOrder']);
 
         $sortField = $request->input('sortField', 'id');
         $sortOrder = $request->input('sortOrder', -1);
         $direction = ($sortOrder == 1 || $sortOrder === 'asc') ? 'asc' : 'desc';
 
         $search = $request->input('search');
+        $status = $request->input('status');
 
         $quotes = Quote::query()
             ->select('quotes.*')
-            ->with(['client:id,name,tax_id', 'project:id,name,quote_id'])
+            ->with(['client:id,name,tax_id', 'client.contacts', 'project:id,name,quote_id'])
+            ->withCount('items')
             ->withSum('payments as total_paid', 'amount')
             ->when($search, function ($query, $search) {
                 $query->where(function ($q) use ($search) {
@@ -51,6 +54,9 @@ class QuoteController extends Controller
                             $projectQuery->where('name', 'like', "%{$search}%");
                         });
                 });
+            })
+            ->when($status, function ($query, $status) {
+                $query->where('quotes.status', $status);
             });
 
         // La base contractual es lo aceptado por el cliente cuando existe;
@@ -98,6 +104,7 @@ class QuoteController extends Controller
 
         return Inertia::render('Quote/Create', [
             'clients' => Client::select('id', 'name', 'tax_id', 'address', 'regimen_fiscal')->get(),
+            'bankAccounts' => BankAccount::orderBy('bank_name')->orderBy('id')->get(),
         ]);
     }
 
@@ -113,6 +120,7 @@ class QuoteController extends Controller
             'description' => 'nullable|string',
             'amount' => [$pricingMode === 'global' ? 'required' : 'nullable', 'numeric', 'min:0'],
             'amount_usd' => 'nullable|numeric|min:0',
+            'currency' => ['nullable', Rule::in(['MXN', 'USD'])],
             'valid_until' => 'required|date',
             'payment_type' => 'required|string|max:255',
             'work_days' => 'required|integer|min:1',
@@ -121,13 +129,16 @@ class QuoteController extends Controller
             'show_process' => 'required|boolean',
             'show_benefits' => 'required|boolean',
             'show_bank_info' => 'required|boolean',
+            'bank_account_id' => ['nullable', Rule::exists('bank_accounts', 'id')],
             'show_tax_breakdown' => 'required|boolean',
+            'show_item_quantities' => 'sometimes|boolean',
             'needs_invoice' => 'required|boolean',
             'items' => 'array|max:60',
             'items.*.name' => 'required|string|max:255',
             'items.*.description' => 'nullable|string|max:1000',
             'items.*.quantity' => 'nullable|numeric|min:0.01|max:9999',
             'items.*.unit_price' => 'nullable|numeric|min:0',
+            'items.*.included_in' => 'nullable|integer|min:0',
             'items.*.is_required' => 'nullable|boolean',
             'items.*.is_selected' => 'nullable|boolean',
         ]);
@@ -140,6 +151,8 @@ class QuoteController extends Controller
                 'items' => 'Agrega al menos un servicio a la cotización.',
             ]);
         }
+
+        $this->validateIncludedReferences($pricingMode === 'services' ? $items : []);
 
         // Calcular retención ISR (RESICO): solo Persona Moral + Factura.
         // El servicio de totales la vuelve a calcular sobre la base final.
@@ -156,7 +169,10 @@ class QuoteController extends Controller
             'title' => $validated['title'],
             'description' => $validated['description'] ?? null,
             'amount' => $validated['amount'] ?? 0,
-            'amount_usd' => $validated['amount_usd'] ?? null,
+            // En modo global el monto siempre es en pesos; la referencia en
+            // dólares sobra cuando el precio ya se captura por concepto.
+            'amount_usd' => $pricingMode === 'services' ? null : ($validated['amount_usd'] ?? null),
+            'currency' => $pricingMode === 'services' ? ($validated['currency'] ?? 'MXN') : 'MXN',
             'valid_until' => $validated['valid_until'],
             'payment_type' => $validated['payment_type'],
             'work_days' => $validated['work_days'],
@@ -165,7 +181,9 @@ class QuoteController extends Controller
             'show_process' => $validated['show_process'],
             'show_benefits' => $validated['show_benefits'],
             'show_bank_info' => $validated['show_bank_info'],
+            'bank_account_id' => $validated['bank_account_id'] ?? null,
             'show_tax_breakdown' => $validated['show_tax_breakdown'],
+            'show_item_quantities' => $validated['show_item_quantities'] ?? true,
             'needs_invoice' => $validated['needs_invoice'],
             'isr_retention' => $isrRetention,
             'aplica_retencion' => true, // Nuevas cotizaciones: aplicar regla RESICO
@@ -182,22 +200,11 @@ class QuoteController extends Controller
         ]);
     }
 
-    public function print(Quote $quote)
-    {
-        $this->authorize('view', $quote);
-
-        $quote->load('client', 'items');
-
-        return Inertia::render('Quote/Print', [
-            'quote' => $quote,
-        ]);
-    }
-
     public function show(Quote $quote)
     {
         $this->authorize('view', $quote);
 
-        $quote->load('client.contacts', 'media', 'payments.media', 'items', 'responses.user:id,name');
+        $quote->load('client.contacts', 'media', 'payments.media', 'items.includedInItem', 'responses.user:id,name', 'bankAccount');
 
         return Inertia::render('Quote/Show', [
             'quote' => $quote,
@@ -213,11 +220,12 @@ class QuoteController extends Controller
             return $this->pagadaNoSeEdita();
         }
 
-        $quote->load('items');
+        $quote->load('items.includedInItem', 'bankAccount');
 
         return Inertia::render('Quote/Edit', [
             'quote' => $quote,
             'clients' => Client::select('id', 'name', 'tax_id', 'address', 'regimen_fiscal')->get(),
+            'bankAccounts' => BankAccount::orderBy('bank_name')->orderBy('id')->get(),
         ]);
     }
 
@@ -239,6 +247,7 @@ class QuoteController extends Controller
             'description' => 'nullable|string',
             'amount' => [$pricingMode === 'global' ? 'required' : 'nullable', 'numeric', 'min:0'],
             'amount_usd' => 'nullable|numeric|min:0',
+            'currency' => ['nullable', Rule::in(['MXN', 'USD'])],
             'valid_until' => 'required|date',
             'payment_type' => 'required|string|max:255',
             'work_days' => 'required|integer|min:1',
@@ -247,13 +256,16 @@ class QuoteController extends Controller
             'show_process' => 'required|boolean',
             'show_benefits' => 'required|boolean',
             'show_bank_info' => 'required|boolean',
+            'bank_account_id' => ['nullable', Rule::exists('bank_accounts', 'id')],
             'show_tax_breakdown' => 'required|boolean',
+            'show_item_quantities' => 'sometimes|boolean',
             'needs_invoice' => 'required|boolean',
             'items' => 'array|max:60',
             'items.*.name' => 'required|string|max:255',
             'items.*.description' => 'nullable|string|max:1000',
             'items.*.quantity' => 'nullable|numeric|min:0.01|max:9999',
             'items.*.unit_price' => 'nullable|numeric|min:0',
+            'items.*.included_in' => 'nullable|integer|min:0',
             'items.*.is_required' => 'nullable|boolean',
             'items.*.is_selected' => 'nullable|boolean',
         ]);
@@ -267,12 +279,22 @@ class QuoteController extends Controller
             ]);
         }
 
+        $this->validateIncludedReferences($pricingMode === 'services' ? $items : []);
+
         if ($pricingMode === 'global') {
             $validated['amount'] = (float) ($validated['amount'] ?? 0);
         } else {
             // En modo conceptos el monto se calcula de la lista, no del formulario.
             unset($validated['amount']);
         }
+
+        // La moneda es una sola para todos los conceptos. El monto global se
+        // captura en pesos, así que nunca hereda el USD de los servicios.
+        $validated['currency'] = $pricingMode === 'services'
+            && ($validated['currency'] ?? $quote->currency ?? 'MXN') === 'USD'
+            ? 'USD'
+            : 'MXN';
+        $validated['amount_usd'] = $pricingMode === 'services' ? null : ($validated['amount_usd'] ?? null);
 
         // Retención provisional; el servicio de totales la recalcula sobre la
         // base contractual ya guardada (monto cotizado o total aceptado).
@@ -290,7 +312,7 @@ class QuoteController extends Controller
         $message = 'Cotización actualizada con éxito.';
 
         if ($quote->accepted_subtotal !== null) {
-            $message .= ' Total aceptado: $'.number_format((float) $quote->accepted_subtotal, 2).' MXN.';
+            $message .= ' Total aceptado: $'.number_format((float) $quote->accepted_subtotal, 2).' '.($quote->currency ?: 'MXN').'.';
         }
 
         return redirect()->route('quotes.show', $quote->id)->with('flash', [
@@ -416,7 +438,7 @@ class QuoteController extends Controller
         $message = 'Estado de la cotización actualizado.';
 
         if ($quote->accepted_subtotal !== null) {
-            $message .= ' Total aceptado: $'.number_format((float) $quote->accepted_subtotal, 2).' MXN.';
+            $message .= ' Total aceptado: $'.number_format((float) $quote->accepted_subtotal, 2).' '.($quote->currency ?: 'MXN').'.';
         }
 
         return back()->with('flash', [
@@ -636,6 +658,47 @@ class QuoteController extends Controller
 
         $totals->syncItems($quote, $pricingMode === 'services' ? $items : []);
         $totals->recalculate($quote);
+    }
+
+    /**
+     * Valida las referencias «Incluido en» que manda el formulario.
+     *
+     * `included_in` es el índice (base 0) del servicio padre dentro del mismo
+     * arreglo de `items`. El padre debe tener precio y no puede ser el mismo
+     * renglón; un servicio con precio tampoco puede ir «incluido en» otro.
+     */
+    private function validateIncludedReferences(array $items): void
+    {
+        $rows = array_values($items);
+        $errors = [];
+
+        foreach ($rows as $index => $row) {
+            if (! array_key_exists('included_in', $row) || $row['included_in'] === null || $row['included_in'] === '') {
+                continue;
+            }
+
+            $hasPrice = array_key_exists('unit_price', $row) && $row['unit_price'] !== null && $row['unit_price'] !== '';
+
+            if ($hasPrice) {
+                $errors["items.{$index}.included_in"] = 'Solo un servicio «Sin costo» puede estar incluido en otro.';
+                continue;
+            }
+
+            $parentIndex = filter_var($row['included_in'], FILTER_VALIDATE_INT);
+            $parent = $parentIndex === false ? null : ($rows[$parentIndex] ?? null);
+
+            if ($parentIndex === $index) {
+                $errors["items.{$index}.included_in"] = 'Un servicio no puede estar incluido en sí mismo.';
+            } elseif ($parent === null || trim((string) ($parent['name'] ?? '')) === '') {
+                $errors["items.{$index}.included_in"] = 'Selecciona el servicio que incluye a este concepto.';
+            } elseif (! array_key_exists('unit_price', $parent) || $parent['unit_price'] === null || $parent['unit_price'] === '') {
+                $errors["items.{$index}.included_in"] = 'El servicio que incluye debe tener precio.';
+            }
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
     }
 
     /**

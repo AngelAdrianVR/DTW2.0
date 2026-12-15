@@ -22,9 +22,6 @@ class QuoteActivityNotification extends Notification
     /** El cliente escribió en el hilo. */
     public const KIND_COMMENT = 'comment';
 
-    /** El cliente abrió el link por primera vez. */
-    public const KIND_VIEWED = 'viewed';
-
     public function __construct(
         public string $kind,
         public int $quoteId,

@@ -61,8 +61,27 @@ const isRejected = computed(() => props.quote.status === 'Rechazado');
 /** ¿La cotización se cobra por conceptos con precio (y no con monto global)? */
 const pricedItems = computed(() => hasItemPricing(items.value));
 
-const initialSelection = () =>
-    items.value.filter((item) => item.is_selected || item.is_required).map((item) => item.id);
+/** Moneda con la que se cotizaron los servicios: MXN o USD. */
+const quoteCurrency = computed(() => (props.quote.currency === 'USD' ? 'USD' : 'MXN'));
+const formatMoney = (value) => formatCurrency(value, quoteCurrency.value);
+
+const initialSelection = () => {
+    const chosen = new Set(
+        items.value.filter((item) => item.is_selected || item.is_required).map((item) => String(item.id)),
+    );
+    const byId = new Map(items.value.map((item) => [String(item.id), item]));
+
+    // Un servicio incluido no puede quedar elegido sin el que lo incluye.
+    [...chosen].forEach((id) => {
+        const parentId = byId.get(id)?.included_in_item_id;
+
+        if (parentId && byId.has(String(parentId))) {
+            chosen.add(String(parentId));
+        }
+    });
+
+    return items.value.filter((item) => chosen.has(String(item.id))).map((item) => item.id);
+};
 
 // La selección la dibuja y la mueve `QuotePreview`; aquí sólo se guarda.
 const selectedIds = ref(initialSelection());
@@ -74,17 +93,18 @@ const excludedCount = computed(() => excludedItems.value.length);
 
 /**
  * Documento limpio: esconde del pliego los servicios que el cliente no quiso.
- * Empieza mostrando todo (aquí el cliente está eligiendo y necesita verlos para
- * poder retomarlos); el interruptor vive en la barra de la hoja y también aplica
- * a lo que se imprime o guarda como PDF.
+ * Mientras el link sigue abierto se muestran todos, porque el cliente está
+ * eligiendo y necesita verlos para poder retomarlos. Si ya aceptó, la hoja
+ * arranca limpia (sólo lo autorizado), igual que el documento para imprimir.
  */
-const hideExcluded = ref(false);
+const hideExcluded = ref(isAccepted.value);
 
 // Si el cliente ya decidió (o el equipo reabrió), la hoja se re-sincroniza.
 watch(
     () => props.quote.status,
     () => {
         selectedIds.value = initialSelection();
+        hideExcluded.value = isAccepted.value;
     },
 );
 
@@ -116,40 +136,6 @@ const payableTotal = computed(() =>
         appliesRetention: isrAmount.value > 0,
     }),
 );
-
-// --- VIGENCIA ---
-const expiry = computed(() => {
-    if (!props.quote.valid_until) return null;
-
-    const end = new Date(props.quote.valid_until);
-    if (Number.isNaN(end.getTime())) return null;
-
-    const today = new Date();
-    const days = Math.round(
-        (Date.UTC(end.getFullYear(), end.getMonth(), end.getDate()) -
-            Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) /
-            86400000,
-    );
-
-    let label = `Vigente ${days} días más`;
-    if (days < 0) label = `Venció hace ${Math.abs(days)} ${Math.abs(days) === 1 ? 'día' : 'días'}`;
-    else if (days === 0) label = 'Vence hoy';
-    else if (days === 1) label = 'Vence mañana';
-
-    return { days, label, tone: days < 0 ? 'expired' : days <= 5 ? 'soon' : 'ok' };
-});
-
-const expiryClass = computed(() => {
-    if (expiry.value?.tone === 'expired') {
-        return 'border-rose-200 bg-rose-50 text-rose-600 dark:border-rose-900 dark:bg-rose-900/20 dark:text-rose-300';
-    }
-
-    if (expiry.value?.tone === 'soon') {
-        return 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-900/20 dark:text-amber-300';
-    }
-
-    return 'border-slate-200 bg-white text-slate-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400';
-});
 
 // --- FORMULARIOS ---
 // Nada es obligatorio: sólo se pide lo que el cliente quiera contar. Si no
@@ -203,33 +189,6 @@ const sendComment = () => {
 };
 
 // --- TEXTOS ---
-const statusLabel = computed(() => {
-    if (isAccepted.value) return 'Aceptada';
-    if (isRejected.value) return 'Rechazada';
-    if (props.quote.status === 'Enviado') return 'En revisión';
-
-    return 'Pendiente';
-});
-
-const statusClass = computed(() => {
-    if (isAccepted.value) {
-        return 'bg-emerald-50 text-emerald-600 border-emerald-100 dark:border-emerald-900 dark:bg-emerald-900/20 dark:text-emerald-300';
-    }
-
-    if (isRejected.value) {
-        return 'bg-rose-50 text-rose-600 border-rose-100 dark:border-rose-900 dark:bg-rose-900/20 dark:text-rose-300';
-    }
-
-    return 'bg-amber-50 text-amber-600 border-amber-100 dark:border-amber-900 dark:bg-amber-900/20 dark:text-amber-300';
-});
-
-const statusDot = computed(() => {
-    if (isAccepted.value) return 'bg-emerald-500';
-    if (isRejected.value) return 'bg-rose-500';
-
-    return 'bg-amber-500';
-});
-
 /** Hilo completo, del más viejo al más nuevo (la API los entrega al revés). */
 const conversation = computed(() => [...(props.quote.responses || [])].reverse());
 
@@ -260,22 +219,33 @@ const supportUrl = computed(() => whatsappUrl(props.contact?.whatsapp, 'Hola, te
 const folio = computed(() => `COT-${String(props.quote.id).padStart(4, '0')}`);
 
 /**
- * PDF del servidor con la selección que el cliente tiene en pantalla: la hoja
- * muestra lo autorizado y lo que queda fuera, y suma sólo lo autorizado.
- * Sin `items` el PDF caería en lo ya guardado, que durante la selección no
- * coincide con lo que el cliente ve.
+ * Imprime esta misma hoja. `QuotePreview` ya esconde los servicios que el
+ * cliente dejó fuera cuando `hideExcluded` está activo, así el PDF respeta lo
+ * que tiene en pantalla sin abrir una vista aparte.
  */
-const pdfUrl = computed(() => {
-    const base = route('quotes.public.pdf', props.quote.public_token);
-
-    // Sin conceptos no hay nada que filtrar: el PDF es el documento completo.
-    if (!items.value.length) return base;
-
-    return `${base}?items=${encodeURIComponent(selectedIds.value.join(','))}`;
-});
-
-/** Imprime esta misma hoja (respeta la selección viva, sin recargar nada). */
 const printPage = () => window.print();
+
+// --- ZOOM DEL DOCUMENTO ---
+// Se aplica sólo a la hoja para que la barra de acciones siga visible. En
+// impresión vuelve a 100% para que el PDF conserve el tamaño carta.
+const ZOOM_MIN = 0.8;
+const ZOOM_MAX = 1.6;
+const ZOOM_STEP = 0.1;
+
+const documentZoom = ref(1);
+const zoomLabel = computed(() => `${Math.round(documentZoom.value * 100)}%`);
+const canZoomOut = computed(() => documentZoom.value > ZOOM_MIN);
+const canZoomIn = computed(() => documentZoom.value < ZOOM_MAX);
+
+const setDocumentZoom = (value) => {
+    const stepped = Math.round(value * 10) / 10;
+
+    documentZoom.value = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, stepped));
+};
+
+const zoomIn = () => setDocumentZoom(documentZoom.value + ZOOM_STEP);
+const zoomOut = () => setDocumentZoom(documentZoom.value - ZOOM_STEP);
+const resetZoom = () => setDocumentZoom(1);
 
 const canSubmitAccept = computed(() => !form.processing && (items.value.length === 0 || selectedCount.value > 0));
 </script>
@@ -283,150 +253,99 @@ const canSubmitAccept = computed(() => !form.processing && (items.value.length =
     <Head :title="`Cotización ${folio}`" />
 
     <div class="quote-page min-h-screen bg-[#f4f3f7] font-sans text-slate-800 print:bg-white dark:bg-zinc-950 dark:text-zinc-200">
-        <!-- Barra superior -->
-        <header class="sticky top-0 z-30 border-b border-slate-200/70 bg-white/85 backdrop-blur-md print:hidden dark:border-zinc-800 dark:bg-zinc-900/85">
-            <div class="mx-auto flex max-w-[52rem] items-center justify-between gap-3 px-4 py-3 sm:px-6">
-                <a href="/" class="flex items-center gap-2" aria-label="DTW">
-                    <img src="/images/black_logo.png" alt="DTW" class="h-7 w-auto object-contain sm:h-8" />
-                </a>
-
-                <div class="flex items-center gap-2 sm:gap-3">
-                    <span class="hidden font-mono text-[11px] font-semibold tracking-wider text-slate-400 sm:inline">{{ folio }}</span>
-                    <span class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider" :class="statusClass">
-                        <span class="h-1.5 w-1.5 rounded-full" :class="statusDot"></span>
-                        {{ statusLabel }}
-                    </span>
-                    <a :href="pdfUrl" target="_blank" rel="noopener noreferrer" v-tooltip.bottom="'Abrir PDF con tu selección'" aria-label="Abrir PDF con tu selección">
-                        <Button icon="pi pi-external-link" severity="secondary" text rounded class="!h-9 !w-9" />
-                    </a>
-                    <button type="button" v-tooltip.bottom="'Imprimir o guardar como PDF'"
-                        aria-label="Imprimir o guardar como PDF"
-                        class="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-                        @click="printPage">
-                        <i class="pi pi-print text-[13px]"></i>
+        <div class="mx-auto w-full max-w-[calc(21cm+3rem)] px-3 pb-32 pt-4 print:max-w-none print:px-0 print:pb-0 print:pt-0 sm:px-6 sm:pb-28 sm:pt-6">
+            <!-- Barra de acciones fuera de la hoja. La vista pública no lleva flecha
+                 de regreso: el cliente llegó desde un link y no tiene panel al cual volver. -->
+            <div role="toolbar" aria-label="Acciones del documento"
+                class="mb-3 flex flex-wrap items-center justify-end gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm print:hidden dark:border-zinc-800 dark:bg-zinc-900">
+                <!-- Zoom propio del documento: no cambia el zoom del navegador -->
+                <div class="flex items-center rounded-lg border border-slate-200 bg-white p-0.5 dark:border-zinc-700 dark:bg-zinc-900"
+                    role="group" aria-label="Zoom del documento">
+                    <button type="button" title="Alejar documento" aria-label="Alejar documento"
+                        class="inline-flex h-6 w-6 items-center justify-center rounded text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
+                        :disabled="!canZoomOut" @click="zoomOut">
+                        <i class="pi pi-minus text-[9px]"></i>
+                    </button>
+                    <button type="button" title="Restablecer zoom al 100%"
+                        aria-label="Restablecer zoom al 100%"
+                        class="min-w-[42px] rounded px-1 py-0.5 text-[10.5px] font-bold tabular-nums text-slate-600 transition-colors hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-700"
+                        @click="resetZoom">
+                        {{ zoomLabel }}
+                    </button>
+                    <button type="button" title="Acercar documento" aria-label="Acercar documento"
+                        class="inline-flex h-6 w-6 items-center justify-center rounded text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
+                        :disabled="!canZoomIn" @click="zoomIn">
+                        <i class="pi pi-plus text-[9px]"></i>
                     </button>
                 </div>
+
+                <!-- Muestra u oculta los servicios que el cliente dejó fuera -->
+                <button v-if="excludedCount" type="button"
+                    v-tooltip.bottom="hideExcluded ? 'Volver a mostrar todos los servicios' : 'Ocultar del documento los servicios que no quieres'"
+                    :aria-pressed="hideExcluded"
+                    :aria-label="hideExcluded ? 'Mostrar los servicios que no quieres' : 'Ocultar los servicios que no quieres'"
+                    class="inline-flex h-8 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+                    @click="hideExcluded = !hideExcluded">
+                    <i :class="hideExcluded ? 'pi pi-eye' : 'pi pi-eye-slash'" class="text-[12px]"></i>
+                    {{ hideExcluded ? 'Mostrar' : 'Ocultar' }}
+                    <span class="tabular-nums">({{ excludedCount }})</span>
+                </button>
+
+                <button type="button"
+                    class="inline-flex h-8 items-center gap-2 rounded-lg bg-black px-4 text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-neutral-800 dark:bg-white dark:text-slate-900 dark:hover:bg-zinc-200"
+                    @click="printPage">
+                    <i class="pi pi-print text-[12px]"></i>
+                    Imprimir Documento
+                </button>
             </div>
-        </header>
-
-        <div class="mx-auto w-full max-w-[52rem] px-3 pb-32 pt-5 print:max-w-none print:px-0 print:pb-0 print:pt-0 sm:px-6 sm:pb-28 sm:pt-7">
-            <!-- Encabezado de la propuesta -->
-            <section class="print:hidden">
-                <p class="text-[10px] font-bold uppercase tracking-[0.2em] text-[#6c5b7b] dark:text-purple-300">Propuesta de proyecto</p>
-                <h1 class="mt-1.5 font-display text-[24px] font-extrabold leading-[1.15] tracking-tight text-slate-900 sm:text-[28px] dark:text-zinc-50">
-                    {{ quote.title || 'Cotización de servicios' }}
-                </h1>
-                <p class="mt-2 text-[13px] text-slate-500 dark:text-zinc-400">
-                    Preparada para
-                    <strong class="font-semibold text-slate-700 dark:text-zinc-200">{{ quote.client?.name || 'tu proyecto' }}</strong>
-                    · Emitida el {{ formatDate(quote.created_at) }}
-                </p>
-
-                <div class="mt-3 flex flex-wrap items-center gap-2">
-                    <span v-if="expiry" class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold" :class="expiryClass">
-                        <i class="pi pi-calendar-clock text-[10px]"></i>
-                        {{ expiry.label }}
-                    </span>
-                    <span v-if="items.length" class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
-                        <i class="pi pi-list-check text-[10px]"></i>
-                        {{ items.length }} {{ items.length === 1 ? 'servicio' : 'servicios' }}
-                    </span>
-                </div>
-            </section>
 
             <!-- Aviso de la operación anterior -->
-            <div v-if="flash" class="mt-4 flex items-start gap-2.5 rounded-xl border px-4 py-3 text-[13px] font-medium print:hidden"
+            <div v-if="flash" class="mb-3 flex items-start gap-2.5 rounded-xl border px-4 py-3 text-[13px] font-medium print:hidden"
                 :class="flash.type === 'error'
                     ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-900/20 dark:text-rose-300'
                     : 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-900/20 dark:text-emerald-300'">
                 <i class="pi mt-0.5 text-xs" :class="flash.type === 'error' ? 'pi-exclamation-circle' : 'pi-check-circle'"></i>
                 <span>{{ flash.message }}</span>
             </div>
-            <!-- Estado cuando la cotización ya no se puede decidir -->
-            <div v-if="!canDecide" class="mt-4 flex flex-col gap-3 rounded-2xl border p-4 print:hidden sm:flex-row sm:items-center sm:justify-between"
-                :class="isAccepted
-                    ? 'border-emerald-200 bg-emerald-50/80 dark:border-emerald-900 dark:bg-emerald-900/20'
-                    : isRejected
-                        ? 'border-rose-200 bg-rose-50/80 dark:border-rose-900 dark:bg-rose-900/20'
-                        : 'border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'">
-                <div class="flex items-start gap-3">
-                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm"
-                        :class="isAccepted
-                            ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300'
-                            : isRejected
-                                ? 'bg-rose-100 text-rose-600 dark:bg-rose-900/40 dark:text-rose-300'
-                                : 'bg-slate-100 text-slate-500 dark:bg-zinc-800 dark:text-zinc-300'">
-                        <i :class="isAccepted ? 'pi pi-check' : isRejected ? 'pi pi-times' : 'pi pi-clock'"></i>
-                    </span>
-                    <div>
-                        <p class="text-sm font-bold"
-                            :class="isAccepted ? 'text-emerald-800 dark:text-emerald-300' : isRejected ? 'text-rose-800 dark:text-rose-300' : 'text-slate-800 dark:text-zinc-100'">
-                            {{ isAccepted ? 'Cotización aceptada' : isRejected ? 'Cotización rechazada' : 'Esta cotización ya no está abierta' }}
-                        </p>
-                        <p class="mt-0.5 text-[13px] leading-relaxed"
-                            :class="isAccepted ? 'text-emerald-700 dark:text-emerald-400' : isRejected ? 'text-rose-700 dark:text-rose-400' : 'text-slate-500 dark:text-zinc-400'">
-                            <template v-if="isAccepted">
-                                Total aceptado: <strong>{{ formatCurrency(quote.final_amount) }}</strong>
-                                <span v-if="quote.accepted_at"> · {{ formatDate(quote.accepted_at) }}</span>
-                            </template>
-                            <template v-else-if="isRejected">
-                                Si quieres retomarla, escríbenos por WhatsApp y la reactivamos.
-                            </template>
-                            <template v-else>
-                                La vigencia terminó el {{ formatDate(quote.valid_until) }}. Escríbenos y la actualizamos.
-                            </template>
-                        </p>
-                    </div>
+            <!-- La cotización aceptada ya se lee dentro del documento; aquí sólo
+                 se avisa cuando el link ya no admite una decisión. -->
+            <div v-if="!canDecide && !isAccepted" class="mb-3 flex items-start gap-3 rounded-xl border px-4 py-3 print:hidden"
+                :class="isRejected
+                    ? 'border-rose-200 bg-rose-50/80 dark:border-rose-900 dark:bg-rose-900/20'
+                    : 'border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'">
+                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs"
+                    :class="isRejected
+                        ? 'bg-rose-100 text-rose-600 dark:bg-rose-900/40 dark:text-rose-300'
+                        : 'bg-slate-100 text-slate-500 dark:bg-zinc-800 dark:text-zinc-300'">
+                    <i :class="isRejected ? 'pi pi-times' : 'pi pi-clock'"></i>
+                </span>
+                <div>
+                    <p class="text-[13px] font-bold"
+                        :class="isRejected ? 'text-rose-800 dark:text-rose-300' : 'text-slate-800 dark:text-zinc-100'">
+                        {{ isRejected ? 'Cotización rechazada' : 'Esta cotización ya no está abierta' }}
+                    </p>
+                    <p class="mt-0.5 text-[12px] leading-relaxed"
+                        :class="isRejected ? 'text-rose-700 dark:text-rose-400' : 'text-slate-500 dark:text-zinc-400'">
+                        <template v-if="isRejected">
+                            Si quieres retomarla, escríbenos por WhatsApp y la reactivamos.
+                        </template>
+                        <template v-else>
+                            La vigencia terminó el {{ formatDate(quote.valid_until) }}. Escríbenos y la actualizamos.
+                        </template>
+                    </p>
                 </div>
-                <a :href="pdfUrl" target="_blank" rel="noopener noreferrer" class="shrink-0">
-                    <Button label="Ver documento" icon="pi pi-file-pdf" severity="secondary" outlined class="!rounded-xl !text-xs !font-bold" />
-                </a>
             </div>
 
             <!-- LA HOJA: documento + selección + comentarios en un solo pliego -->
-            <div class="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_28px_56px_-42px_rgba(15,23,42,0.5)] print:mt-0 print:overflow-visible print:rounded-none print:border-0 print:shadow-none dark:border-zinc-800">
-                <div class="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/80 px-4 py-2.5 print:hidden dark:border-zinc-800 dark:bg-zinc-800/40">
-                    <div class="flex min-w-0 items-center gap-2">
-                        <i class="pi pi-file-edit text-[11px] text-[#6c5b7b] dark:text-purple-300"></i>
-                        <p class="truncate text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500 dark:text-zinc-400">
-                            Documento · {{ folio }}
-                        </p>
-                    </div>
-                    <div class="flex shrink-0 items-center gap-2.5">
-                        <!-- Interruptor: el documento se puede imprimir sin los servicios que no se quieren -->
-                        <button v-if="excludedCount" type="button"
-                            v-tooltip.bottom="hideExcluded ? 'Volver a mostrar todos los servicios' : 'Ocultar del documento los servicios que no quieres'"
-                            :aria-pressed="hideExcluded"
-                            :aria-label="hideExcluded ? 'Mostrar los servicios que no quieres' : 'Ocultar los servicios que no quieres'"
-                            class="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[10.5px] font-bold transition-colors"
-                            :class="hideExcluded
-                                ? 'bg-[#6c5b7b] text-white hover:bg-[#574963] dark:bg-purple-500/80 dark:hover:bg-purple-500'
-                                : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100'"
-                            @click="hideExcluded = !hideExcluded">
-                            <i :class="hideExcluded ? 'pi pi-eye' : 'pi pi-eye-slash'" class="text-[9px]"></i>
-                            {{ hideExcluded ? 'Mostrar' : 'Ocultar' }}
-                            <span class="tabular-nums">({{ excludedCount }})</span>
-                        </button>
-                        <button type="button"
-                            class="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#6c5b7b] hover:underline dark:text-purple-300"
-                            @click="printPage">
-                            <i class="pi pi-print text-[9px]"></i>
-                            Imprimir / PDF
-                        </button>
-                        <a :href="pdfUrl" target="_blank" rel="noopener noreferrer"
-                            class="inline-flex items-center gap-1 text-[10.5px] font-semibold text-slate-400 hover:text-slate-600 hover:underline dark:text-zinc-500 dark:hover:text-zinc-300">
-                            <i class="pi pi-external-link text-[9px]"></i>
-                            Abrir
-                        </a>
-                    </div>
-                </div>
-
+            <div class="public-sheet overflow-hidden bg-white shadow-xl print:overflow-visible print:shadow-none"
+                :style="{ zoom: documentZoom }">
                 <QuotePreview
                     :data="quote"
                     :client="quote.client"
                     :quoteId="quote.id"
                     :createdAt="quote.created_at"
                     :accepted="isAccepted"
+                    :currency="quoteCurrency"
                     :selectable="canDecide"
                     :hideExcluded="hideExcluded"
                     v-model:selectedIds="selectedIds"
@@ -449,7 +368,6 @@ const canSubmitAccept = computed(() => !form.processing && (items.value.length =
                                 {{ conversation.length }}
                             </span>
                         </div>
-
                         <div v-if="conversation.length" class="mt-3 max-h-72 space-y-2 overflow-y-auto pr-1">
                             <article v-for="response in conversation" :key="response.id" class="flex gap-2">
                                 <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[9px] font-bold"
@@ -467,7 +385,7 @@ const canSubmitAccept = computed(() => !form.processing && (items.value.length =
                                     </div>
                                     <p v-if="response.body" class="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-slate-600">{{ response.body }}</p>
                                     <p v-if="response.subtotal" class="mt-1 text-[10px] font-semibold text-emerald-600">
-                                        Total aceptado: {{ formatCurrency(response.subtotal) }}
+                                        Total aceptado: {{ formatMoney(response.subtotal) }}
                                     </p>
                                 </div>
                             </article>
@@ -475,14 +393,11 @@ const canSubmitAccept = computed(() => !form.processing && (items.value.length =
                         <p v-else class="mt-3 rounded-lg border border-dashed border-slate-200 px-3 py-3 text-center text-[10.5px] text-slate-400">
                             Todavía no hay mensajes. Si algo no está claro, pregúntanos aquí.
                         </p>
-
                         <form class="mt-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3" @submit.prevent="sendComment">
                             <p class="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">Déjanos tu duda</p>
-
                             <Textarea v-model="commentForm.body" rows="2" autoResize class="mt-2 w-full !text-[12px]"
                                 placeholder="Escribe tu pregunta o comentario..." />
                             <small v-if="commentForm.errors.body" class="p-error">{{ commentForm.errors.body }}</small>
-
                             <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
                                 <InputText v-model="commentForm.name" placeholder="Tu nombre (opcional)"
                                     class="w-full !text-[11px] sm:w-44" />
@@ -491,15 +406,14 @@ const canSubmitAccept = computed(() => !form.processing && (items.value.length =
                                     :loading="commentForm.processing" :disabled="!commentForm.body" />
                             </div>
                         </form>
-
                     </template>
                 </QuotePreview>
             </div>
 
             <p class="mt-2 text-center text-[10px] leading-relaxed text-slate-400 print:hidden dark:text-zinc-500">
                 <template v-if="canDecide">
-                    Toca un servicio dentro del documento para ajustar tu cotización: el total y el PDF cambian al instante.
-                    Puedes imprimirlo o guardarlo en PDF antes de aceptar.
+                    Toca un servicio para ajustar tu cotización: el total se recalcula al instante.
+                    Usa "Ocultar" para que al imprimir salgan sólo los servicios que quieres.
                 </template>
                 <template v-else>Documento oficial de la cotización.</template>
             </p>
@@ -521,14 +435,14 @@ const canSubmitAccept = computed(() => !form.processing && (items.value.length =
 
         <!-- Barra fija de decisión -->
         <div v-if="canDecide" class="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md print:hidden dark:border-zinc-800 dark:bg-zinc-900/95">
-            <div class="mx-auto flex max-w-[52rem] items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <div class="mx-auto flex max-w-[calc(21cm+3rem)] items-center justify-between gap-3 px-4 py-3 sm:px-6">
                 <div class="min-w-0">
                     <p class="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">
                         {{ pricedItems ? 'Total a pagar' : 'Monto de la cotización' }}
                     </p>
                     <p class="mt-0.5 flex flex-wrap items-baseline gap-x-2">
                         <span class="text-[20px] font-extrabold leading-none tracking-tight text-[#6c5b7b] dark:text-purple-300">
-                            {{ formatCurrency(payableTotal) }}
+                            {{ formatMoney(payableTotal) }}
                         </span>
                         <span v-if="items.length" class="text-[10px] font-semibold tabular-nums text-slate-400">
                             {{ selectedCount }} de {{ items.length }}
@@ -537,12 +451,6 @@ const canSubmitAccept = computed(() => !form.processing && (items.value.length =
                 </div>
 
                 <div class="flex shrink-0 items-center gap-2">
-                    <button type="button" v-tooltip.top="'Imprimir o guardar PDF con tu selección'"
-                        aria-label="Imprimir o guardar PDF con tu selección"
-                        class="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-                        @click="printPage">
-                        <i class="pi pi-print text-[13px]"></i>
-                    </button>
                     <button type="button"
                         class="rounded-lg px-1.5 py-1 text-[11px] font-semibold text-slate-500 transition-colors hover:text-slate-800 disabled:opacity-50 dark:text-zinc-400 dark:hover:text-zinc-100"
                         :disabled="form.processing"
@@ -585,7 +493,7 @@ const canSubmitAccept = computed(() => !form.processing && (items.value.length =
 
                     <div class="mt-2 flex items-center justify-between border-t border-slate-200 pt-2">
                         <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Total</span>
-                        <span class="text-[15px] font-extrabold tabular-nums text-[#6c5b7b]">{{ formatCurrency(payableTotal) }}</span>
+                        <span class="text-[15px] font-extrabold tabular-nums text-[#6c5b7b]">{{ formatMoney(payableTotal) }}</span>
                     </div>
 
                     <div v-if="excludedItems.length" class="mt-2 border-t border-dashed border-slate-200 pt-2">
@@ -788,9 +696,23 @@ const canSubmitAccept = computed(() => !form.processing && (items.value.length =
         print-color-adjust: exact !important;
     }
 
+    /* El zoom es sólo para leer en pantalla; el PDF va al 100%. */
+    .public-sheet {
+        zoom: 1 !important;
+    }
+
     /* Si el cliente imprime con un diálogo abierto, no debe salir en el PDF */
     :global(.p-dialog-mask),
     :global(.p-dialog) {
+        display: none !important;
+    }
+
+    /* Los tooltips de PrimeVue viven en <body>, fuera de `print:hidden`. */
+    :global(.p-tooltip),
+    :global(.p-tooltip-arrow),
+    :global(.p-tooltip-text),
+    :global([data-pc-name='tooltip']),
+    :global([role='tooltip']) {
         display: none !important;
     }
 }

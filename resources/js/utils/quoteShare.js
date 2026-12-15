@@ -6,7 +6,7 @@
  * teléfono guardado, WhatsApp abre el selector de contactos en vez de fallar.
  */
 
-import { formatCurrency, quoteFolio } from './quoteMoney';
+import { quoteFolio } from './quoteMoney';
 
 /**
  * Normaliza un teléfono mexicano al formato que espera wa.me (sólo dígitos,
@@ -47,19 +47,68 @@ export function whatsappUrl(phone, message = '') {
 }
 
 /**
- * Mensaje listo para el cliente, con folio, título y total.
+ * Nombre de la persona de contacto del cliente.
+ *
+ * Se prefiere el contacto que tenga teléfono (es al que se le manda el link),
+ * luego cualquier contacto con nombre y, si la cotización viene de un prospecto
+ * antiguo, el nombre capturado en la propia cotización.
+ */
+export function quoteContactName(quote) {
+    const contacts = Array.isArray(quote?.client?.contacts) ? quote.client.contacts : [];
+    const namedContacts = contacts.filter((contact) => String(contact?.name ?? '').trim() !== '');
+    const contact = namedContacts.find((item) => String(item?.phone ?? '').trim() !== '')
+        || namedContacts[0];
+
+    return String(contact?.name ?? quote?.client_name ?? '').trim();
+}
+
+/**
+ * Teléfono al que se manda el link: primero el de la cotización/prospecto y,
+ * si no hay, el del primer contacto que tenga uno.
+ */
+export function quoteWhatsappPhone(quote) {
+    const direct = String(quote?.client_phone ?? '').trim();
+
+    if (direct !== '') {
+        return direct;
+    }
+
+    const contacts = Array.isArray(quote?.client?.contacts) ? quote.client.contacts : [];
+    const contact = contacts.find((item) => String(item?.phone ?? '').trim() !== '');
+
+    return String(contact?.phone ?? '').trim();
+}
+
+/**
+ * ¿La cotización se cobra por conceptos? En ese caso el cliente puede elegir
+ * qué servicios aceptar; en monto global sólo acepta o rechaza el paquete.
+ */
+export function quoteHasItemPricing(quote) {
+    if (Number(quote?.items_count ?? 0) > 0) {
+        return true;
+    }
+
+    return Array.isArray(quote?.items) && quote.items.length > 0;
+}
+
+/**
+ * Mensaje listo para el cliente: saludo al contacto, folio, título y la acción
+ * que puede realizar según el tipo de cotización. Sin total ni datos internos.
  */
 export function quoteShareMessage(quote, url) {
-    const clientName = quote?.client?.name || quote?.client_name || '';
+    const contactName = quoteContactName(quote);
     const folio = quoteFolio(quote);
-    const total = formatCurrency(quote?.final_amount ?? quote?.amount ?? 0);
-    const title = quote?.title ? ` · ${quote.title}` : '';
+    const title = String(quote?.title ?? '').replace(/\s+/g, ' ').trim();
+    const titlePart = title ? ` “${title}”` : '';
+    const action = quoteHasItemPricing(quote)
+        ? 'Puedes revisarla y aceptar los servicios que necesites aquí:'
+        : 'Puedes revisarla y aceptarla desde aquí:';
 
     return [
-        `Hola${clientName ? ` ${clientName}` : ''}, te comparto la cotización ${folio}${title}.`,
-        `Total: ${total} MXN`,
-        'Puedes revisarla y aceptar los servicios que necesites aquí:',
+        `Hola${contactName ? ` ${contactName}` : ''}, te comparto la cotización ${folio}${titlePart}.`,
+        action,
         url,
+        'Puedes dejarnos tus comentarios y cualquier duda que tengas. ¡Con gusto te atenderemos!',
     ].join('\n');
 }
 
@@ -67,7 +116,7 @@ export function quoteShareMessage(quote, url) {
  * URL final lista para `window.open`.
  */
 export function quoteShareUrl(quote, url, phone = null) {
-    const target = phone ?? quote?.whatsapp_phone ?? '';
+    const target = phone || quoteWhatsappPhone(quote);
     const message = quoteShareMessage(quote, url);
 
     return whatsappUrl(target, message);

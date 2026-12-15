@@ -32,7 +32,10 @@ return [
     |
     */
 
-    'lifetime' => (int) env('SESSION_LIFETIME', 120),
+    // La sesión no debe caducar por inactividad mientras se trabaja: se deja
+    // un año de vigencia y el frontend la renueva con un latido periódico
+    // (ver SessionKeepAlive.vue y la ruta `session.keep-alive`).
+    'lifetime' => (int) env('SESSION_LIFETIME', 525600),
 
     'expire_on_close' => env('SESSION_EXPIRE_ON_CLOSE', false),
 
