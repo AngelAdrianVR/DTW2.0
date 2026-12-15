@@ -21,6 +21,7 @@ import Tooltip from 'primevue/tooltip';
 import QuoteItemsEditor from '@/Components/QuoteItemsEditor.vue';
 import BankAccountsModal from '@/Components/BankAccountsModal.vue';
 import { isIncluded } from '@/utils/quoteMoney';
+import { newQuoteItemRow } from '@/utils/quoteItems';
 
 const props = defineProps({
     form: { type: Object, required: true },
@@ -97,9 +98,7 @@ const switchPricingMode = (mode) => {
     props.form.pricing_mode = mode;
 
     if (mode === 'services' && (props.form.items || []).length === 0) {
-        props.form.items = [
-            { name: '', description: '', quantity: 1, unit_price: null, is_included: false, is_selected: true, is_required: false },
-        ];
+        props.form.items = [newQuoteItemRow()];
     }
 };
 
@@ -305,6 +304,8 @@ const paymentOptions = ref([
                 <template v-if="isServices">
                     <QuoteItemsEditor v-model="form.items" :currency="form.currency || 'MXN'"
                         @update:currency="form.currency = $event"
+                        :showQuantities="form.show_item_quantities !== false"
+                        @update:showQuantities="form.show_item_quantities = $event"
                         :showSelection="showSelection" :errors="form.errors" />
                     <small v-if="form.errors.items" class="p-error">{{ form.errors.items }}</small>
                 </template>

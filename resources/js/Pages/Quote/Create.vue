@@ -4,6 +4,7 @@ import { useForm, Link } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import QuoteForm from '@/Components/QuoteForm.vue';
 import QuotePreview from '@/Components/QuotePreview.vue';
+import { newQuoteItemRow, rowsToItemsPayload, rowsWithIncludedNames } from '@/utils/quoteItems';
 
 const props = defineProps({
     clients: { type: Array, required: true },
@@ -31,11 +32,10 @@ const form = useForm({
     show_bank_info: false,
     bank_account_id: props.bankAccounts[0]?.id ?? null,
     show_tax_breakdown: false,
+    show_item_quantities: true,
     needs_invoice: false,
     pricing_mode: 'global',
-    items: [
-        { name: '', description: '', quantity: 1, unit_price: null, is_included: false, is_selected: true, is_required: false },
-    ],
+    items: [newQuoteItemRow()],
 });
 
 // En modo global los conceptos no forman parte del documento.
@@ -47,7 +47,7 @@ const selectedBankAccount = computed(
 
 const previewData = computed(() => ({
     ...form,
-    items: isServices.value ? form.items : [],
+    items: isServices.value ? rowsWithIncludedNames(form.items) : [],
     bank_account: selectedBankAccount.value,
 }));
 
@@ -77,19 +77,12 @@ const updateBankAccounts = (accounts) => {
 const today = new Date();
 
 // El servidor exige nombre en cada concepto y descarta los vacíos: se envían
-// sólo los que tienen nombre y, en modo global, ningún concepto.
+// sólo los que tienen nombre y, en modo global, ningún concepto. La relación
+// «Incluido en» viaja como índice del servicio padre.
 const submit = () => {
     form.transform((data) => ({
         ...data,
-        items: isServices.value
-            ? (data.items || [])
-                .filter((item) => String(item.name || '').trim() !== '')
-                .map(({ is_included, ...item }) => ({
-                    ...item,
-                    // «Sin costo» se guarda como precio nulo (incluido).
-                    unit_price: is_included ? null : item.unit_price,
-                }))
-            : [],
+        items: isServices.value ? rowsToItemsPayload(data.items) : [],
     })).post(route('quotes.store'), { preserveScroll: true });
 };
 </script>

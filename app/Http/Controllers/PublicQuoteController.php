@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Quote;
+use App\Models\QuoteItem;
 use App\Models\QuoteResponse;
 use App\Services\QuoteNotifier;
 use App\Services\QuoteTotalsService;
@@ -35,7 +36,7 @@ class PublicQuoteController extends Controller
 
         $quote->load([
             'client:id,name,tax_id,address,regimen_fiscal',
-            'items',
+            'items.includedInItem',
             'responses.user:id,name',
             'bankAccount',
         ]);
@@ -144,13 +145,16 @@ class PublicQuoteController extends Controller
 
     /**
      * Marca los conceptos elegidos. Los obligatorios siempre quedan dentro.
+     *
+     * Un servicio incluido no puede ir solo: aceptarlo arrastra al servicio que
+     * lo incluye (misma regla que la hoja pública).
      */
     private function applySelection(Quote $quote, array $selectedIds): void
     {
         $ids = collect($selectedIds)->map(fn ($id) => (int) $id)->unique();
 
-        $items = $quote->items()->get();
-        $hasRequired = $items->contains(fn ($item) => $item->is_required);
+        $items = $quote->items()->get()->keyBy(fn (QuoteItem $item) => $item->getKey());
+        $hasRequired = $items->contains(fn (QuoteItem $item) => $item->is_required);
 
         if ($ids->isEmpty() && ! $hasRequired) {
             throw ValidationException::withMessages([
@@ -158,8 +162,22 @@ class PublicQuoteController extends Controller
             ]);
         }
 
-        foreach ($items as $item) {
-            $item->is_selected = $item->is_required || $ids->contains($item->getKey());
+        $selected = [];
+
+        foreach ($items as $id => $item) {
+            $selected[$id] = $item->is_required || $ids->contains($id);
+        }
+
+        foreach ($items as $id => $item) {
+            $parentId = $item->included_in_item_id;
+
+            if ($selected[$id] && $parentId && $items->has($parentId)) {
+                $selected[$parentId] = true;
+            }
+        }
+
+        foreach ($items as $id => $item) {
+            $item->is_selected = $selected[$id];
             $item->save();
         }
     }

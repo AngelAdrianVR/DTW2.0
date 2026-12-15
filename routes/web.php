@@ -86,6 +86,14 @@ Route::get('/dashboard/financials', [DashboardController::class, 'getFinancialsB
 // Nueva ruta para obtener cotizaciones por estado en el KPI
 Route::get('/dashboard/quotes-data', [DashboardController::class, 'getQuotesByStatus'])->middleware('auth')->name('dashboard.quotes.data');
 
+// Latido de sesión -----------------------------------------------------------------------------------------
+// El panel lo llama periódicamente mientras hay sesión iniciada para renovar
+// `last_activity` y la cookie XSRF-TOKEN sin recargar la página. Evita que la
+// sesión caduque por inactividad y provoque el error 419 al guardar cambios.
+Route::get('/sesion/latido', fn () => response()->noContent())
+    ->middleware('auth')
+    ->name('session.keep-alive');
+
 // Rutas de Clientes --------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------------------
 Route::resource('clients', ClientController::class)->middleware('auth');
@@ -149,6 +157,7 @@ Route::patch('/projects/{project}/update-status', [ProjectController::class, 'up
 // ------------------------------------------------------------------------------------------------------------
 Route::resource('tasks', TaskController::class)->except(['index', 'create', 'edit', 'show'])->middleware('auth');
 Route::patch('/tasks/{task}/update-status', [TaskController::class, 'updateStatus'])->middleware('auth')->name('tasks.updateStatus');
+Route::patch('/tasks/{task}/activities/{activity}/toggle', [TaskController::class, 'toggleActivity'])->middleware('auth')->name('tasks.activities.toggle');
 
 // Rutas de usuarios --------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------------------

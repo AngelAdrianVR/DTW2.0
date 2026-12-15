@@ -37,6 +37,7 @@ class Quote extends Model implements HasMedia
         'show_bank_info',
         'bank_account_id',
         'show_tax_breakdown',
+        'show_item_quantities',
         'budgeted_hours',
         'needs_invoice',
         'isr_retention',
@@ -58,11 +59,14 @@ class Quote extends Model implements HasMedia
     ];
 
     /**
-     * Moneda por defecto. Las cotizaciones nuevas sin moneda explícita siguen
-     * siendo en pesos, igual que antes de existir la columna.
+     * Moneda por defecto y desglose de cantidades visible. Las cotizaciones
+     * nuevas sin moneda explícita siguen siendo en pesos, igual que antes de
+     * existir la columna, y las que no mandan `show_item_quantities` conservan
+     * el documento con cantidad × precio unitario.
      */
     protected $attributes = [
         'currency' => 'MXN',
+        'show_item_quantities' => true,
     ];
 
     protected $casts = [
@@ -73,6 +77,7 @@ class Quote extends Model implements HasMedia
         'show_benefits' => 'boolean',
         'show_bank_info' => 'boolean',
         'show_tax_breakdown' => 'boolean',
+        'show_item_quantities' => 'boolean',
         'needs_invoice' => 'boolean',
         'amount' => 'float',
         'accepted_subtotal' => 'float',

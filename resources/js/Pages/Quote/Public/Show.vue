@@ -65,8 +65,23 @@ const pricedItems = computed(() => hasItemPricing(items.value));
 const quoteCurrency = computed(() => (props.quote.currency === 'USD' ? 'USD' : 'MXN'));
 const formatMoney = (value) => formatCurrency(value, quoteCurrency.value);
 
-const initialSelection = () =>
-    items.value.filter((item) => item.is_selected || item.is_required).map((item) => item.id);
+const initialSelection = () => {
+    const chosen = new Set(
+        items.value.filter((item) => item.is_selected || item.is_required).map((item) => String(item.id)),
+    );
+    const byId = new Map(items.value.map((item) => [String(item.id), item]));
+
+    // Un servicio incluido no puede quedar elegido sin el que lo incluye.
+    [...chosen].forEach((id) => {
+        const parentId = byId.get(id)?.included_in_item_id;
+
+        if (parentId && byId.has(String(parentId))) {
+            chosen.add(String(parentId));
+        }
+    });
+
+    return items.value.filter((item) => chosen.has(String(item.id))).map((item) => item.id);
+};
 
 // La selección la dibuja y la mueve `QuotePreview`; aquí sólo se guarda.
 const selectedIds = ref(initialSelection());

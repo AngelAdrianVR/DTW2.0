@@ -7,6 +7,7 @@ use App\Models\Quote;
 use App\Models\QuoteItem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 /**
@@ -107,6 +108,65 @@ class PublicQuoteTest extends TestCase
         $response = $quote->responses()->firstOrFail();
         $this->assertCount(2, $response->items_snapshot);
         $this->assertFalse((bool) $quote->items->firstWhere('name', 'Hosting anual')->fresh()->is_selected);
+    }
+
+    /**
+     * Cotización con una capacitación sin costo incluida en «Sitio web».
+     */
+    private function cotizacionConIncluido(): Quote
+    {
+        $quote = $this->cotizacion();
+        $sitio = $quote->items->firstWhere('name', 'Sitio web');
+
+        QuoteItem::create([
+            'quote_id' => $quote->id,
+            'name' => 'Capacitación',
+            'quantity' => 1,
+            'unit_price' => null,
+            'included_in_item_id' => $sitio->id,
+            'is_selected' => false,
+            'sort_order' => 3,
+        ]);
+
+        return $quote->fresh('items.includedInItem');
+    }
+
+    public function test_aceptar_un_servicio_incluido_arrastra_al_que_lo_incluye(): void
+    {
+        $quote = $this->cotizacionConIncluido();
+        $capacitacion = $quote->items->firstWhere('name', 'Capacitación');
+
+        $this->post('/cotizacion/'.$quote->public_token.'/aceptar', [
+            'items' => [$capacitacion->id],
+        ])->assertRedirect(route('quotes.public.show', $quote->public_token));
+
+        $quote->refresh();
+
+        $this->assertTrue((bool) $quote->items->firstWhere('name', 'Sitio web')->fresh()->is_selected);
+        $this->assertTrue((bool) $capacitacion->fresh()->is_selected);
+        $this->assertEqualsWithDelta(10000.0, $quote->accepted_subtotal, 0.01);
+
+        // El snapshot de la aceptación conserva en qué servicio va incluido.
+        $snapshot = collect($quote->responses()->firstOrFail()->items_snapshot);
+
+        $this->assertSame('Sitio web', $snapshot->firstWhere('name', 'Capacitación')['included_in_name']);
+    }
+
+    public function test_el_link_publico_indica_en_que_servicio_va_incluido_cada_concepto(): void
+    {
+        $quote = $this->cotizacionConIncluido();
+        $sitioId = $quote->items->firstWhere('name', 'Sitio web')->id;
+
+        $this->get('/cotizacion/'.$quote->public_token)
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Quote/Public/Show')
+                ->where('quote.items', function ($items) use ($sitioId) {
+                    $capacitacion = collect($items)->firstWhere('name', 'Capacitación');
+
+                    return (int) $capacitacion['included_in_item_id'] === $sitioId
+                        && $capacitacion['included_in_name'] === 'Sitio web';
+                }));
     }
 
     public function test_aceptar_sin_marcar_servicios_avisa_al_cliente(): void

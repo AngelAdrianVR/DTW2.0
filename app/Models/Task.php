@@ -74,6 +74,14 @@ class Task extends Model
     }
 
     /**
+     * Actividades (checklist) de la tarea, en el orden en que se capturaron.
+     */
+    public function activities(): HasMany
+    {
+        return $this->hasMany(TaskActivity::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    /**
      * Accessor para obtener el total de horas invertidas en la tarea en formato legible.
      */
     protected function totalHoursInvested(): Attribute

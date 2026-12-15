@@ -131,12 +131,14 @@ class QuoteController extends Controller
             'show_bank_info' => 'required|boolean',
             'bank_account_id' => ['nullable', Rule::exists('bank_accounts', 'id')],
             'show_tax_breakdown' => 'required|boolean',
+            'show_item_quantities' => 'sometimes|boolean',
             'needs_invoice' => 'required|boolean',
             'items' => 'array|max:60',
             'items.*.name' => 'required|string|max:255',
             'items.*.description' => 'nullable|string|max:1000',
             'items.*.quantity' => 'nullable|numeric|min:0.01|max:9999',
             'items.*.unit_price' => 'nullable|numeric|min:0',
+            'items.*.included_in' => 'nullable|integer|min:0',
             'items.*.is_required' => 'nullable|boolean',
             'items.*.is_selected' => 'nullable|boolean',
         ]);
@@ -149,6 +151,8 @@ class QuoteController extends Controller
                 'items' => 'Agrega al menos un servicio a la cotización.',
             ]);
         }
+
+        $this->validateIncludedReferences($pricingMode === 'services' ? $items : []);
 
         // Calcular retención ISR (RESICO): solo Persona Moral + Factura.
         // El servicio de totales la vuelve a calcular sobre la base final.
@@ -179,6 +183,7 @@ class QuoteController extends Controller
             'show_bank_info' => $validated['show_bank_info'],
             'bank_account_id' => $validated['bank_account_id'] ?? null,
             'show_tax_breakdown' => $validated['show_tax_breakdown'],
+            'show_item_quantities' => $validated['show_item_quantities'] ?? true,
             'needs_invoice' => $validated['needs_invoice'],
             'isr_retention' => $isrRetention,
             'aplica_retencion' => true, // Nuevas cotizaciones: aplicar regla RESICO
@@ -199,7 +204,7 @@ class QuoteController extends Controller
     {
         $this->authorize('view', $quote);
 
-        $quote->load('client.contacts', 'media', 'payments.media', 'items', 'responses.user:id,name', 'bankAccount');
+        $quote->load('client.contacts', 'media', 'payments.media', 'items.includedInItem', 'responses.user:id,name', 'bankAccount');
 
         return Inertia::render('Quote/Show', [
             'quote' => $quote,
@@ -215,7 +220,7 @@ class QuoteController extends Controller
             return $this->pagadaNoSeEdita();
         }
 
-        $quote->load('items', 'bankAccount');
+        $quote->load('items.includedInItem', 'bankAccount');
 
         return Inertia::render('Quote/Edit', [
             'quote' => $quote,
@@ -253,12 +258,14 @@ class QuoteController extends Controller
             'show_bank_info' => 'required|boolean',
             'bank_account_id' => ['nullable', Rule::exists('bank_accounts', 'id')],
             'show_tax_breakdown' => 'required|boolean',
+            'show_item_quantities' => 'sometimes|boolean',
             'needs_invoice' => 'required|boolean',
             'items' => 'array|max:60',
             'items.*.name' => 'required|string|max:255',
             'items.*.description' => 'nullable|string|max:1000',
             'items.*.quantity' => 'nullable|numeric|min:0.01|max:9999',
             'items.*.unit_price' => 'nullable|numeric|min:0',
+            'items.*.included_in' => 'nullable|integer|min:0',
             'items.*.is_required' => 'nullable|boolean',
             'items.*.is_selected' => 'nullable|boolean',
         ]);
@@ -271,6 +278,8 @@ class QuoteController extends Controller
                 'items' => 'Agrega al menos un servicio a la cotización.',
             ]);
         }
+
+        $this->validateIncludedReferences($pricingMode === 'services' ? $items : []);
 
         if ($pricingMode === 'global') {
             $validated['amount'] = (float) ($validated['amount'] ?? 0);
@@ -649,6 +658,47 @@ class QuoteController extends Controller
 
         $totals->syncItems($quote, $pricingMode === 'services' ? $items : []);
         $totals->recalculate($quote);
+    }
+
+    /**
+     * Valida las referencias «Incluido en» que manda el formulario.
+     *
+     * `included_in` es el índice (base 0) del servicio padre dentro del mismo
+     * arreglo de `items`. El padre debe tener precio y no puede ser el mismo
+     * renglón; un servicio con precio tampoco puede ir «incluido en» otro.
+     */
+    private function validateIncludedReferences(array $items): void
+    {
+        $rows = array_values($items);
+        $errors = [];
+
+        foreach ($rows as $index => $row) {
+            if (! array_key_exists('included_in', $row) || $row['included_in'] === null || $row['included_in'] === '') {
+                continue;
+            }
+
+            $hasPrice = array_key_exists('unit_price', $row) && $row['unit_price'] !== null && $row['unit_price'] !== '';
+
+            if ($hasPrice) {
+                $errors["items.{$index}.included_in"] = 'Solo un servicio «Sin costo» puede estar incluido en otro.';
+                continue;
+            }
+
+            $parentIndex = filter_var($row['included_in'], FILTER_VALIDATE_INT);
+            $parent = $parentIndex === false ? null : ($rows[$parentIndex] ?? null);
+
+            if ($parentIndex === $index) {
+                $errors["items.{$index}.included_in"] = 'Un servicio no puede estar incluido en sí mismo.';
+            } elseif ($parent === null || trim((string) ($parent['name'] ?? '')) === '') {
+                $errors["items.{$index}.included_in"] = 'Selecciona el servicio que incluye a este concepto.';
+            } elseif (! array_key_exists('unit_price', $parent) || $parent['unit_price'] === null || $parent['unit_price'] === '') {
+                $errors["items.{$index}.included_in"] = 'El servicio que incluye debe tener precio.';
+            }
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
     }
 
     /**

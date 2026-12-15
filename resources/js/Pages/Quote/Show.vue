@@ -820,10 +820,12 @@ const paidProgress = computed(() => {
                                                 <p class="text-sm font-semibold text-gray-800 dark:text-zinc-100">{{ item.name }}</p>
                                                 <span v-if="item.is_selected" class="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300">Aceptado</span>
                                                 <span v-else-if="quote.accepted_subtotal !== null" class="rounded-full bg-gray-100 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-gray-400 dark:bg-white/5 dark:text-zinc-500">No aceptado</span>
+                                                <span v-if="item.included_in_name" class="rounded-full bg-[#6c5b7b]/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#6c5b7b] dark:bg-purple-400/10 dark:text-purple-300">Incluido en: {{ item.included_in_name }}</span>
                                             </div>
                                             <p v-if="item.description" class="mt-1 break-words text-xs leading-relaxed text-gray-500 dark:text-zinc-400">{{ item.description }}</p>
                                             <p class="mt-1 text-[10px] font-medium text-gray-400 dark:text-zinc-500">
-                                                {{ item.quantity }} × {{ isIncluded(item) ? 'Incluido' : formatCurrency(item.unit_price) }}
+                                                <template v-if="quote.show_item_quantities !== false">{{ item.quantity }} × </template>
+                                                {{ isIncluded(item) ? 'Incluido' : formatCurrency(item.unit_price) }}
                                             </p>
                                         </div>
                                     </div>

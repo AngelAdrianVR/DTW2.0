@@ -58,18 +58,24 @@ class QuoteTotalsService
 
     /**
      * Reemplaza los conceptos guardados por los del formulario.
+     *
+     * `included_in` llega como el índice (base 0) del servicio padre dentro de
+     * `$rows`; se resuelve en una segunda pasada porque el padre puede estar
+     * después del hijo en la lista.
      */
     public function syncItems(Quote $quote, array $rows): void
     {
         $quote->items()->delete();
 
+        $rows = array_values($rows);
+        $created = [];
         $order = 1;
 
-        foreach ($rows as $row) {
+        foreach ($rows as $index => $row) {
             $quantity = (float) ($row['quantity'] ?? 1);
             $unitPrice = $row['unit_price'] ?? null;
 
-            QuoteItem::create([
+            $created[$index] = QuoteItem::create([
                 'quote_id' => $quote->getKey(),
                 'name' => trim((string) ($row['name'] ?? '')),
                 'description' => $this->cleanText($row['description'] ?? null),
@@ -83,6 +89,77 @@ class QuoteTotalsService
                     : true,
                 'sort_order' => $order++,
             ]);
+        }
+
+        $this->linkIncludedItems($rows, $created);
+    }
+
+    /**
+     * Resuelve «Incluido en» después de crear los conceptos.
+     *
+     * Sólo un concepto sin precio puede estar incluido en otro, y el padre debe
+     * tener precio (no se encadenan conceptos sin costo). Cualquier referencia
+     * inválida se descarta y el concepto queda como «Incluido» genérico.
+     *
+     * Si el padre queda fuera de lo aceptado, el hijo incluido también sale,
+     * salvo que sea obligatorio: ahí se arrastra al padre.
+     *
+     * @param  array<int, array<string, mixed>>  $rows
+     * @param  array<int, QuoteItem>  $created
+     */
+    private function linkIncludedItems(array $rows, array $created): void
+    {
+        $byId = [];
+
+        foreach ($created as $item) {
+            $byId[$item->getKey()] = $item;
+        }
+
+        foreach ($rows as $index => $row) {
+            $target = $row['included_in'] ?? null;
+            $item = $created[$index] ?? null;
+
+            if ($item === null || $item->unit_price !== null || $target === null || $target === '') {
+                continue;
+            }
+
+            $parentIndex = filter_var($target, FILTER_VALIDATE_INT);
+            $parent = $parentIndex === false ? null : ($created[$parentIndex] ?? null);
+
+            if ($parent === null || $parentIndex === $index || $parent->unit_price === null) {
+                continue;
+            }
+
+            $item->included_in_item_id = $parent->getKey();
+            $item->save();
+        }
+
+        foreach ($created as $item) {
+            if ($item->included_in_item_id === null) {
+                continue;
+            }
+
+            $parent = $byId[$item->included_in_item_id] ?? null;
+
+            if ($parent === null) {
+                $item->included_in_item_id = null;
+                $item->save();
+                continue;
+            }
+
+            if (! $item->is_selected) {
+                continue;
+            }
+
+            if (! $parent->is_selected) {
+                if ($item->is_required) {
+                    $parent->is_selected = true;
+                    $parent->save();
+                } else {
+                    $item->is_selected = false;
+                    $item->save();
+                }
+            }
         }
     }
 
@@ -206,6 +283,8 @@ class QuoteTotalsService
             'name' => $item->name,
             'quantity' => (float) $item->quantity,
             'unit_price' => $item->unit_price,
+            'included_in_item_id' => $item->included_in_item_id,
+            'included_in_name' => $item->included_in_name,
             'subtotal' => $item->subtotal,
             'is_selected' => (bool) $item->is_selected,
         ])->values()->all();

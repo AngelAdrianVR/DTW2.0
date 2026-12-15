@@ -118,9 +118,20 @@ class ProjectController extends Controller
         $project->load([
             'client:id,name',
             'members:id,name,profile_photo_path',
+            // La pestaña «Detalles» muestra los servicios cotizados y el hilo con
+            // el cliente, además de las fechas de aceptación y entrega.
+            'quote' => fn ($quote) => $quote->with([
+                'items' => fn ($items) => $items->with('includedInItem'),
+                'responses',
+            ]),
             'tasks' => function ($query) {
-                // Hacemos eager loading también de timeLogs para que estén disponibles al editar la tarea
-                $query->latest()->with(['assignee:id,name,profile_photo_path', 'timeLogs']);
+                // Hacemos eager loading también de timeLogs y activities para que estén disponibles al editar la tarea.
+                // Los tiempos registrados se listan del más reciente al más antiguo dentro de cada tarea.
+                $query->latest()->with([
+                    'assignee:id,name,profile_photo_path',
+                    'timeLogs' => fn ($logs) => $logs->orderByDesc('start_time')->orderByDesc('id'),
+                    'activities',
+                ]);
             },
         ]);
 

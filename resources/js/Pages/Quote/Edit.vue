@@ -4,6 +4,7 @@ import { useForm, Link } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import QuoteForm from '@/Components/QuoteForm.vue';
 import QuotePreview from '@/Components/QuotePreview.vue';
+import { quoteItemToRow, rowsToItemsPayload, rowsWithIncludedNames } from '@/utils/quoteItems';
 
 const props = defineProps({
     clients: { type: Array, required: true },
@@ -33,17 +34,10 @@ const form = useForm({
     show_bank_info: Boolean(props.quote.show_bank_info),
     bank_account_id: props.quote.bank_account_id ?? props.bankAccounts[0]?.id ?? null,
     show_tax_breakdown: Boolean(props.quote.show_tax_breakdown),
+    show_item_quantities: props.quote.show_item_quantities !== false,
     needs_invoice: Boolean(props.quote.needs_invoice),
     pricing_mode: hasSavedItems ? 'services' : 'global',
-    items: (props.quote.items || []).map((item) => ({
-        name: item.name,
-        description: item.description,
-        quantity: Number(item.quantity) || 1,
-        unit_price: item.unit_price === null ? null : Number(item.unit_price),
-        is_included: item.unit_price === null,
-        is_selected: Boolean(item.is_selected),
-        is_required: Boolean(item.is_required),
-    })),
+    items: (props.quote.items || []).map(quoteItemToRow),
 });
 
 const isServices = computed(() => form.pricing_mode === 'services');
@@ -61,7 +55,7 @@ const selectedBankAccount = computed(
 // En modo global los conceptos no forman parte del documento.
 const previewData = computed(() => ({
     ...form,
-    items: isServices.value ? form.items : [],
+    items: isServices.value ? rowsWithIncludedNames(form.items) : [],
     bank_account: selectedBankAccount.value,
 }));
 
@@ -90,18 +84,11 @@ const updateBankAccounts = (accounts) => {
 
 const submit = () => {
     // Mismo criterio que en Create: conceptos sin nombre fuera y, en modo
-    // global, la cotización deja de llevar conceptos.
+    // global, la cotización deja de llevar conceptos. La relación «Incluido en»
+    // viaja como índice del servicio padre.
     form.transform((data) => ({
         ...data,
-        items: isServices.value
-            ? (data.items || [])
-                .filter((item) => String(item.name || '').trim() !== '')
-                .map(({ is_included, ...item }) => ({
-                    ...item,
-                    // «Sin costo» se guarda como precio nulo (incluido).
-                    unit_price: is_included ? null : item.unit_price,
-                }))
-            : [],
+        items: isServices.value ? rowsToItemsPayload(data.items) : [],
     })).put(route('quotes.update', props.quote.id), { preserveScroll: true });
 };
 </script>
