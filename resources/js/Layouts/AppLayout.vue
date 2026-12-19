@@ -7,6 +7,7 @@ import MobileSideBar from '@/Components/MyComponents/MobileSideBar.vue';
 import DarkModeSwitch from '@/Components/MyComponents/DarkModeSwitch.vue';
 import NotificationBell from '@/Components/MyComponents/NotificationBell.vue';
 import PomodoroTimer from '@/Components/MyComponents/PomodoroTimer.vue';
+import ActiveTaskAssistant from '@/Components/MyComponents/ActiveTaskAssistant.vue';
 import { usePomodoro } from '@/Composables/usePomodoro';
 
 const props = defineProps({
@@ -144,6 +145,9 @@ const switchToTeam = (team) => {
         <Banner />
         
         <PomodoroTimer />
+
+        <!-- Asistente de tareas: dock flotante + drawer, presente en todos los módulos -->
+        <ActiveTaskAssistant />
 
         <div class="flex min-h-screen bg-[#ececec] dark:bg-zinc-950">
             <Sidebar :navigation="navigationMenu" />

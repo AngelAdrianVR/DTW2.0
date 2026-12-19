@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class TaskController extends Controller
 {
@@ -190,7 +191,7 @@ class TaskController extends Controller
     /**
      * Marca o desmarca una actividad sin abrir el modal (checklist de la tarjeta).
      */
-    public function toggleActivity(Task $task, TaskActivity $activity)
+    public function toggleActivity(Request $request, Task $task, TaskActivity $activity)
     {
         $this->authorize('update', $task);
 
@@ -198,7 +199,103 @@ class TaskController extends Controller
 
         $activity->update(['is_done' => ! $activity->is_done]);
 
+        // El asistente global (dock + drawer de AppLayout) consulta con axios y
+        // espera JSON; el kanban de Project/Show sigue usando Inertia y espera
+        // el redirect de siempre.
+        if ($request->expectsJson()) {
+            return response()->json([
+                'activity' => [
+                    'id' => $activity->id,
+                    'title' => $activity->title,
+                    'is_done' => (bool) $activity->is_done,
+                ],
+            ]);
+        }
+
         return redirect()->back();
+    }
+
+    /**
+     * Tareas «En proceso» del usuario autenticado.
+     *
+     * Alimenta el asistente flotante que vive en AppLayout y acompaña al
+     * usuario en todos los módulos. Se consulta con axios, por eso responde
+     * JSON en lugar de renderizar una vista.
+     */
+    public function active(Request $request)
+    {
+        $tasks = $request->user()
+            ->assignedTasks()
+            ->where('status', 'En proceso')
+            ->with([
+                'project:id,name,client_id',
+                'project.client:id,name',
+                'assignee:id,name,profile_photo_path',
+                'activities',
+                // Sólo el time log abierto: de ahí sale la hora de inicio de la
+                // sesión en curso para el reloj en vivo.
+                'timeLogs' => fn ($query) => $query->whereNull('end_time')->latest('start_time')->limit(1),
+            ])
+            ->latest('updated_at')
+            ->get();
+
+        return response()->json([
+            'tasks' => $tasks->map(function (Task $task) {
+                $openLog = $task->timeLogs->first();
+
+                return [
+                    'id' => $task->id,
+                    'title' => $task->title,
+                    'description' => $this->plainText($task->description),
+                    'status' => $task->status,
+                    'is_high_priority' => (bool) $task->is_high_priority,
+                    'start_date' => $task->start_date?->toDateString(),
+                    'end_date' => $task->end_date?->toDateString(),
+                    'total_invested_minutes' => (int) $task->total_invested_minutes,
+                    'total_hours_invested' => $task->total_hours_invested,
+                    'active_started_at' => $openLog?->start_time?->toIso8601String(),
+                    'project' => $task->project ? [
+                        'id' => $task->project->id,
+                        'name' => $task->project->name,
+                        'client_name' => $task->project->client?->name,
+                    ] : null,
+                    'assignee' => $task->assignee ? [
+                        'id' => $task->assignee->id,
+                        'name' => $task->assignee->name,
+                        'profile_photo_url' => $task->assignee->profile_photo_url,
+                    ] : null,
+                    'activities' => $task->activities->map(fn (TaskActivity $activity) => [
+                        'id' => $activity->id,
+                        'title' => $activity->title,
+                        'is_done' => (bool) $activity->is_done,
+                    ])->values(),
+                ];
+            })->values(),
+        ]);
+    }
+
+    /**
+     * La descripción histórica puede venir como JSON de Quill o como HTML.
+     * El asistente la muestra como texto plano para no romper su diseño.
+     */
+    private function plainText(?string $text): string
+    {
+        if (! $text) {
+            return '';
+        }
+
+        $decoded = json_decode($text, true);
+        if (is_array($decoded) && isset($decoded['ops'])) {
+            $text = collect($decoded['ops'])
+                ->pluck('insert')
+                ->filter(fn ($insert) => is_string($insert))
+                ->implode('');
+        }
+
+        $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = trim(preg_replace('/\s+/u', ' ', $text));
+
+        return Str::limit($text, 420);
     }
 
     public function updateStatus(Request $request, Task $task)
@@ -213,7 +310,9 @@ class TaskController extends Controller
         $newStatus = $validated['status'];
 
         if ($oldStatus === $newStatus) {
-            return redirect()->back();
+            return $request->expectsJson()
+                ? response()->json(['message' => 'La tarea ya tiene ese estado.'])
+                : redirect()->back();
         }
 
         $task->load('project');
@@ -276,7 +375,29 @@ class TaskController extends Controller
             DB::rollBack();
             Log::error('Error updating task status: '.$e->getMessage());
 
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Error al actualizar la tarea.'], 500);
+            }
+
             return redirect()->back()->with('error', 'Error al actualizar la tarea.');
+        }
+
+        // El asistente global cambia el estado con axios y espera JSON; el
+        // kanban (drag & drop) sigue usando Inertia y espera el redirect.
+        if ($request->expectsJson()) {
+            $task->refresh();
+
+            return response()->json([
+                'message' => $newStatus === 'Completada' ? 'Tarea completada.' : 'Estado actualizado.',
+                'task' => [
+                    'id' => $task->id,
+                    'status' => $task->status,
+                    'start_date' => $task->start_date?->toDateString(),
+                    'end_date' => $task->end_date?->toDateString(),
+                    'total_invested_minutes' => (int) $task->total_invested_minutes,
+                    'total_hours_invested' => $task->total_hours_invested,
+                ],
+            ]);
         }
 
         return redirect()->back();

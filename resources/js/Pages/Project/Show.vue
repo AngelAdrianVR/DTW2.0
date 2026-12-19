@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { Head, usePage, useForm, router, Link } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 
@@ -10,15 +10,9 @@ import Avatar from 'primevue/avatar';
 import Tag from 'primevue/tag';
 import Button from 'primevue/button';
 import Dialog from 'primevue/dialog';
-import InputText from 'primevue/inputtext';
-import Textarea from 'primevue/textarea';
-import Checkbox from 'primevue/checkbox';
-import Calendar from 'primevue/calendar';
-import Dropdown from 'primevue/dropdown';
-import InputSwitch from 'primevue/inputswitch';
-import InputNumber from 'primevue/inputnumber';
 import Toast from 'primevue/toast';
 import { useToast } from 'primevue/usetoast';
+import TaskFormDialog from '@/Components/MyComponents/TaskFormDialog.vue';
 import { formatCurrency, quoteFolio } from '@/utils/quoteMoney';
 
 const page = usePage();
@@ -26,8 +20,37 @@ const page = usePage();
 const toast = useToast();
 
 const project = computed(() => page.props.project);
-const totalTimeInvested = computed(() => page.props.totalTimeInvested);
 const allUsers = computed(() => page.props.users || []);
+
+// --- Tiempo invertido (métricas del encabezado) ---
+const investedMinutes = computed(() =>
+    (project.value?.tasks || []).reduce(
+        (sum, task) => sum + (Number(task.total_invested_minutes) || 0),
+        0,
+    ),
+);
+
+const investedLabel = computed(() => {
+    const minutes = investedMinutes.value;
+
+    return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+});
+
+// Resumen del tablero para el indicador de avance del encabezado.
+const taskStats = computed(() => {
+    const tasks = project.value?.tasks || [];
+    const total = tasks.length;
+    const done = tasks.filter((task) => task.status === 'Completada').length;
+    const inProgress = tasks.filter((task) => task.status === 'En proceso').length;
+
+    return {
+        total,
+        done,
+        inProgress,
+        pending: Math.max(total - done - inProgress, 0),
+        percent: total ? Math.round((done / total) * 100) : 0,
+    };
+});
 
 // --- Detalles de la cotización (pestaña «Detalles») ---
 const quote = computed(() => project.value?.quote || null);
@@ -92,14 +115,45 @@ const isQuotedItemNotAccepted = (item) =>
 const currentTime = ref(new Date());
 let timerInterval;
 
+// --- Enlace directo a una tarea desde el asistente (#task-{id}) ---
+// El dock flotante enlaza a projects.show + #task-{id}; al montar la vista
+// hacemos scroll hasta la tarjeta del kanban y la resaltamos un momento.
+const highlightedTaskId = ref(null);
+let focusTimeout;
+let highlightTimeout;
+
+const focusTaskFromHash = () => {
+    const match = window.location.hash.match(/^#task-(\d+)$/);
+    if (!match) return;
+
+    const taskId = Number(match[1]);
+
+    // Pequeño respiro para que el TabPanel de tareas termine de pintar el
+    // kanban antes de buscar la tarjeta.
+    focusTimeout = setTimeout(() => {
+        const card = document.getElementById(`task-${taskId}`);
+        if (!card) return;
+
+        card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        highlightedTaskId.value = taskId;
+        highlightTimeout = setTimeout(() => {
+            highlightedTaskId.value = null;
+        }, 2600);
+    }, 300);
+};
+
 onMounted(() => {
     timerInterval = setInterval(() => {
         currentTime.value = new Date();
-    }, 60000); 
+    }, 60000);
+
+    focusTaskFromHash();
 });
 
 onUnmounted(() => {
     if (timerInterval) clearInterval(timerInterval);
+    if (focusTimeout) clearTimeout(focusTimeout);
+    if (highlightTimeout) clearTimeout(highlightTimeout);
 });
 
 const getOngoingDuration = (startTimeStr) => {
@@ -107,11 +161,11 @@ const getOngoingDuration = (startTimeStr) => {
     const start = new Date(startTimeStr);
     const diffMs = currentTime.value - start;
     if (diffMs <= 0) return '0 m';
-    
+
     const totalMinutes = Math.floor(diffMs / 60000);
     const hours = Math.floor(totalMinutes / 60);
     const minutes = totalMinutes % 60;
-    
+
     if (hours > 0) {
         return `${hours}h ${minutes}m`;
     }
@@ -127,7 +181,7 @@ const cleanText = (text) => {
             return parsed.ops.map(op => op.insert).join('');
         }
     } catch (e) {}
-    
+
     const doc = new DOMParser().parseFromString(text, 'text/html');
     return doc.body.textContent || "";
 };
@@ -155,7 +209,7 @@ const formatDateTime = (dateString) => {
 
 const timeInvestedByUser = computed(() => {
     if (!project.value || !project.value.tasks) return [];
-    
+
     const timeByUser = project.value.tasks.reduce((acc, task) => {
         if (task.assignee && task.total_invested_minutes > 0) {
             const userId = task.assignee.id;
@@ -173,25 +227,67 @@ const timeInvestedByUser = computed(() => {
     })).sort((a, b) => b.totalMinutes - a.totalMinutes);
 });
 
+// --- Filtro por persona ---
+// Al hacer clic en el tiempo de un usuario se muestran sólo sus tareas en el
+// kanban; un segundo clic (o «Quitar filtro») lo desactiva.
+const selectedUserFilter = ref(null);
+
+const isUserFilterActive = (user) => Boolean(user && selectedUserFilter.value?.id === user.id);
+
+const toggleUserFilter = (user) => {
+    if (!user) return;
+
+    selectedUserFilter.value = isUserFilterActive(user)
+        ? null
+        : {
+              id: user.id,
+              name: user.name,
+              profile_photo_url: user.profile_photo_url,
+          };
+};
+
+const clearUserFilter = () => {
+    selectedUserFilter.value = null;
+};
+
+const filteredTasks = computed(() => {
+    const tasks = project.value?.tasks || [];
+
+    if (!selectedUserFilter.value) return tasks;
+
+    return tasks.filter((task) => task.assignee?.id === selectedUserFilter.value.id);
+});
+
 // --- Lógica para calcular la diferencia de horas ---
 const timeDifference = computed(() => {
     if (!project.value || !project.value.budgeted_hours) return null;
-    
+
     const budgetedMinutes = project.value.budgeted_hours * 60;
     const investedMinutes = project.value.tasks ? project.value.tasks.reduce((sum, task) => sum + (task.total_invested_minutes || 0), 0) : 0;
-    
+
     const diffMinutes = budgetedMinutes - investedMinutes;
     const isOverBudget = diffMinutes < 0;
     const absDiff = Math.abs(diffMinutes);
-    
+
     const hours = Math.floor(absDiff / 60);
     const minutes = absDiff % 60;
-    
+
     return {
         isOverBudget,
         text: `${hours}h ${String(minutes).padStart(2, '0')}m`,
         rawDiff: diffMinutes
     };
+});
+
+// Tooltip del indicador de tiempo total invertido (incluye horas presupuestadas).
+const investedTooltip = computed(() => {
+    if (!project.value?.budgeted_hours || !timeDifference.value) {
+        return 'Tiempo total invertido';
+    }
+
+    const restante = timeDifference.value.isOverBudget ? 'excedidas' : 'restantes';
+
+    return `${investedLabel.value} de ${project.value.budgeted_hours}h presupuestadas · ${timeDifference.value.text} ${restante}`;
 });
 
 // --- State para Modales ---
@@ -200,6 +296,24 @@ const isEditTaskModalVisible = ref(false);
 const isDeleteTaskConfirmVisible = ref(false);
 const deletingTask = ref(false);
 const selectedTask = ref(null);
+
+// Aviso extra en la confirmación de borrado cuando la tarea tiene tiempo
+// registrado: resume cuántas sesiones y minutos se eliminarán con ella.
+const selectedTaskTimeWarning = computed(() => {
+    const sessions = selectedTask.value?.time_logs?.length || 0;
+    const minutes = Number(selectedTask.value?.total_invested_minutes || 0);
+
+    if (sessions === 0 && minutes === 0) return null;
+
+    const hours = Math.floor(minutes / 60);
+    const rest = String(minutes % 60).padStart(2, '0');
+    const label = `${hours}h ${rest}m`;
+    const detail = sessions > 0
+        ? `${sessions} ${sessions === 1 ? 'sesión' : 'sesiones'} de tiempo`
+        : 'tiempo invertido';
+
+    return `Esta tarea tiene ${detail} registrado (${label}). Se eliminará junto con la tarea y se descontará del proyecto.`;
+});
 
 // --- Formularios ---
 const createTaskForm = useForm({
@@ -223,89 +337,11 @@ const editTaskForm = useForm({
 });
 
 // --- Actividades (checklist) de la tarea ---
-let activityKeySeed = 0;
-const makeActivityKey = () => `activity-${++activityKeySeed}`;
-
+// El checklist (agregar, ordenar y editar filas) vive en TaskFormDialog.vue;
+// aquí sólo se conserva el orden para la vista previa del kanban.
 // Las pendientes van arriba y las terminadas al final (sort estable).
 const orderedActivities = (activities = []) =>
     [...activities].sort((a, b) => Number(Boolean(a.is_done)) - Number(Boolean(b.is_done)));
-
-const sortFormActivities = (form) => {
-    form.activities = orderedActivities(form.activities);
-};
-
-// Inserta una actividad: si se pasa `afterIndex` va justo después; si no,
-// se coloca antes de las terminadas para que las pendientes queden arriba.
-const addActivityRow = (form, afterIndex = null) => {
-    const row = { id: null, title: '', is_done: false, _key: makeActivityKey() };
-    const activities = [...form.activities];
-    let insertAt;
-
-    if (afterIndex === null) {
-        const firstDone = activities.findIndex((activity) => activity.is_done);
-        insertAt = firstDone === -1 ? activities.length : firstDone;
-    } else {
-        insertAt = Math.min(Math.max(afterIndex + 1, 0), activities.length);
-    }
-
-    activities.splice(insertAt, 0, row);
-    form.activities = activities;
-
-    return row;
-};
-
-const focusActivityField = async (prefix, index) => {
-    await nextTick();
-    const field = document.getElementById(`${prefix}-activity-title-${index}`);
-    if (field) {
-        field.focus();
-        field.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }
-};
-
-const addActivityAndFocus = (form, prefix, afterIndex = null) => {
-    const row = addActivityRow(form, afterIndex);
-    // Reacomoda las pendientes arriba antes de calcular el índice al que hay que llevar el foco.
-    sortFormActivities(form);
-    const index = form.activities.findIndex((activity) => activity._key === row._key);
-    if (index !== -1) {
-        focusActivityField(prefix, index);
-    }
-};
-
-const removeActivityRow = (form, index) => {
-    form.activities = form.activities.filter((_, i) => i !== index);
-};
-
-// Enter en una actividad crea la siguiente y lleva el foco a ella.
-const handleActivityEnter = (event, form, prefix, index) => {
-    if (event.isComposing) return;
-    event.preventDefault();
-    addActivityAndFocus(form, prefix, index);
-};
-
-// Al marcar una actividad se reordena: las terminadas bajan al final.
-const handleActivityDoneChange = (form, activity, value) => {
-    activity.is_done = Boolean(value);
-    sortFormActivities(form);
-};
-
-// Ctrl/⌘+Enter agrega una actividad nueva; Ctrl/⌘+S guarda la tarea.
-const handleTaskFormKeydown = (event, form, prefix) => {
-    if (!(event.ctrlKey || event.metaKey)) return;
-
-    if (event.key === 'Enter') {
-        event.preventDefault();
-        addActivityAndFocus(form, prefix);
-    } else if (event.key.toLowerCase() === 's') {
-        event.preventDefault();
-        if (prefix === 'edit') {
-            submitUpdateTask();
-        } else {
-            submitCreateTask();
-        }
-    }
-};
 
 const activityProgress = (task) => {
     const activities = task.activities || [];
@@ -316,7 +352,6 @@ const activityProgress = (task) => {
     };
 };
 
-// En la tarjeta del kanban sólo se muestran las primeras actividades (máx. 2 renglones).
 const previewActivities = (task, limit = 2) => orderedActivities(task.activities || []).slice(0, limit);
 
 // --- Manejo de Modales ---
@@ -371,6 +406,14 @@ const openEditTaskModal = (task) => {
     editTaskForm.clearErrors();
     isEditTaskModalVisible.value = true;
 };
+
+// El estado puede cambiar desde el asistente o el kanban mientras el modal está
+// abierto; se lee siempre la versión fresca del prop `project`.
+const editTaskStatus = computed(() => {
+    const freshTask = (project.value?.tasks || []).find((task) => task.id === selectedTask.value?.id);
+
+    return freshTask?.status || selectedTask.value?.status || null;
+});
 
 const submitUpdateTask = () => {
     if (!selectedTask.value) return;
@@ -429,13 +472,11 @@ const statuses = ['Pendiente', 'En proceso', 'Completada'];
 
 const tasksByStatus = computed(() => {
     const groupedTasks = { 'Pendiente': [], 'En proceso': [], 'Completada': [] };
-    if (project.value && project.value.tasks) {
-        project.value.tasks.forEach(task => {
-            if (groupedTasks[task.status]) {
-                groupedTasks[task.status].push(task);
-            }
-        });
-    }
+    filteredTasks.value.forEach(task => {
+        if (groupedTasks[task.status]) {
+            groupedTasks[task.status].push(task);
+        }
+    });
     return groupedTasks;
 });
 
@@ -453,7 +494,7 @@ const onDrop = (newStatus) => {
 
     const taskToMove = project.value.tasks.find(t => t.id === draggedTask.value.id);
     const originalStatus = taskToMove.status;
-    
+
     if (taskToMove) {
         taskToMove.status = newStatus;
     }
@@ -494,7 +535,7 @@ const onTouchStart = (e, task) => {
     const touch = e.touches[0];
     const target = e.currentTarget;
     const rect = target.getBoundingClientRect();
-    
+
     touchState.value = {
         task: task,
         startX: touch.clientX,
@@ -505,13 +546,13 @@ const onTouchStart = (e, task) => {
         originalElement: target,
         isDragging: false
     };
-    
+
     // Timer para diferenciar entre tap y drag
     touchState.value.timer = setTimeout(() => {
         touchState.value.isDragging = true;
         const clone = target.cloneNode(true);
         touchState.value.clone = clone;
-        
+
         // Estilar clon visual
         clone.style.position = 'fixed';
         clone.style.left = `${touch.clientX - touchState.value.offsetX}px`;
@@ -523,10 +564,10 @@ const onTouchStart = (e, task) => {
         clone.style.transform = 'scale(1.05) rotate(2deg)';
         clone.style.boxShadow = '0 25px 50px -12px rgba(0, 0, 0, 0.25)';
         clone.style.transition = 'none';
-        
+
         document.body.appendChild(clone);
         target.style.opacity = '0.4';
-        
+
         // Pequeña vibración en móviles si lo soportan
         if (navigator.vibrate) navigator.vibrate(50);
     }, 300); // 300ms de press para que inicie el drag
@@ -535,7 +576,7 @@ const onTouchStart = (e, task) => {
 const onTouchMove = (e) => {
     if (!touchState.value.task) return;
     const touch = e.touches[0];
-    
+
     // Si aún no está arrastrando formalmente, checamos si el usuario scrolleó
     if (!touchState.value.isDragging) {
         const dx = touch.clientX - touchState.value.startX;
@@ -546,9 +587,9 @@ const onTouchMove = (e) => {
         }
         return;
     }
-    
+
     e.preventDefault(); // Evitar scroll de la página si estamos arrastrando
-    
+
     if (touchState.value.clone) {
         touchState.value.clone.style.left = `${touch.clientX - touchState.value.offsetX}px`;
         touchState.value.clone.style.top = `${touch.clientY - touchState.value.offsetY}px`;
@@ -558,27 +599,27 @@ const onTouchMove = (e) => {
 const onTouchEnd = (e) => {
     if (!touchState.value.task) return;
     clearTimeout(touchState.value.timer);
-    
+
     if (touchState.value.isDragging) {
         e.preventDefault(); // Evitar el trigger del clic tras soltar
-        
+
         const touch = e.changedTouches[0];
-        
+
         // Ocultar clon temporalmente para ver qué hay debajo
         if (touchState.value.clone) {
             touchState.value.clone.style.display = 'none';
         }
-        
+
         const elementBelow = document.elementFromPoint(touch.clientX, touch.clientY);
-        
+
         if (touchState.value.clone) {
             document.body.removeChild(touchState.value.clone);
         }
-        
+
         if (touchState.value.originalElement) {
             touchState.value.originalElement.style.opacity = '1';
         }
-        
+
         // Buscar la columna kanban y disparar la actualización
         const column = elementBelow ? elementBelow.closest('.kanban-column') : null;
         if (column) {
@@ -589,7 +630,7 @@ const onTouchEnd = (e) => {
             }
         }
     }
-    
+
     // Reset estado
     touchState.value = { task: null, clone: null, originalElement: null };
 };
@@ -607,24 +648,28 @@ const getStatusSeverity = (status) => {
 const getKanbanHeaderStyle = (status) => {
      switch (status) {
         case 'Pendiente': return {
-            container: 'bg-gray-100 border-gray-200', 
-            square: 'bg-gray-500', 
-            text: 'text-gray-700'
+            container: 'border-gray-200/80 bg-white dark:border-zinc-700/70 dark:bg-zinc-900',
+            square: 'bg-gray-400',
+            text: 'text-gray-600 dark:text-zinc-300',
+            count: 'bg-gray-100 text-gray-600 dark:bg-zinc-800 dark:text-zinc-300',
         };
         case 'En proceso': return {
-            container: 'bg-blue-50 border-blue-100', 
-            square: 'bg-blue-500', 
-            text: 'text-blue-800'
+            container: 'border-blue-100 bg-blue-50/80 dark:border-blue-900/50 dark:bg-blue-950/30',
+            square: 'bg-blue-500',
+            text: 'text-blue-800 dark:text-blue-300',
+            count: 'bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300',
         };
         case 'Completada': return {
-            container: 'bg-emerald-50 border-emerald-100', 
-            square: 'bg-emerald-500', 
-            text: 'text-emerald-800'
+            container: 'border-emerald-100 bg-emerald-50/80 dark:border-emerald-900/50 dark:bg-emerald-950/30',
+            square: 'bg-emerald-500',
+            text: 'text-emerald-800 dark:text-emerald-300',
+            count: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
         };
         default: return {
-            container: 'bg-gray-50 border-gray-200',
+            container: 'border-gray-200 bg-gray-50 dark:border-zinc-700 dark:bg-zinc-900',
             square: 'bg-gray-400',
-            text: 'text-gray-600'
+            text: 'text-gray-600 dark:text-zinc-300',
+            count: 'bg-gray-100 text-gray-600 dark:bg-zinc-800 dark:text-zinc-300',
         };
     }
 }
@@ -635,86 +680,177 @@ const getKanbanHeaderStyle = (status) => {
         <Head :title="'Proyecto: ' + project.name" />
 
         <div class="py-1">
-             <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 mb-4">
-                 <Link :href="route('projects.index')" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-white dark:bg-zinc-800 border border-gray-200 dark:border-zinc-700 shadow-sm hover:shadow-md hover:bg-gray-50 dark:hover:bg-zinc-700 transition-all duration-300">
-                    <i class="pi pi-arrow-left text-gray-500 dark:text-gray-300"></i>
-                </Link>
-             </div>
-
             <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+
                 <Toast />
 
-                <div class="bg-white dark:bg-zinc-900 shadow-sm rounded-[2rem] p-6 md:p-8 border border-gray-100 dark:border-zinc-800">
+                <!-- Encabezado del proyecto -->
+                <div class="relative overflow-hidden rounded-[1.5rem] border border-gray-100 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+                    <div class="pointer-events-none absolute inset-0 bg-gradient-to-br from-cyan-50 via-white to-white dark:from-cyan-950/25 dark:via-zinc-900 dark:to-zinc-900"></div>
 
-                    <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
-                        <div>
-                            <div class="flex flex-wrap items-center gap-4">
-                                <Tag :value="project.status" :severity="getStatusSeverity(project.status)"/>
-                                
-                                <div class="flex items-center gap-2 text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-900/20 px-3 py-1 rounded-full border border-cyan-100 dark:border-cyan-800 shadow-sm">
-                                    <i class="pi pi-clock" style="font-size: 1rem"></i>
-                                    <span class="font-bold text-base">{{ totalTimeInvested }}</span>
-                                    
-                                    <template v-if="project.budgeted_hours">
-                                        <span class="w-px h-4 bg-cyan-200 dark:bg-cyan-800 mx-1"></span>
-                                        <span class="text-sm font-semibold opacity-90" v-tooltip.top="'Horas Presupuestadas'">{{ project.budgeted_hours }}h presup.</span>
-                                        
-                                        <span class="w-px h-4 bg-cyan-200 dark:bg-cyan-800 mx-1"></span>
-                                        <span v-if="timeDifference" 
-                                              class="text-xs font-bold flex items-center gap-1 px-1.5 py-0.5 rounded-md"
-                                              :class="timeDifference.isOverBudget ? 'bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-400' : 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-400'"
-                                              v-tooltip.top="timeDifference.isOverBudget ? 'Tiempo excedido' : 'Tiempo restante'">
-                                            <i class="pi" :class="timeDifference.isOverBudget ? 'pi-arrow-up' : 'pi-arrow-down'" style="font-size: 0.65rem"></i>
-                                            {{ timeDifference.text }}
-                                        </span>
-                                    </template>
-                                </div>
-                            </div>
+                    <div class="relative p-3 md:p-4">
+                        <!-- Fila superior: volver, estado, número, tiempo total, avance y acciones -->
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-2">
+                            <Link :href="route('projects.index')"
+                                  class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white shadow-sm transition-all duration-200 hover:bg-gray-50 hover:shadow dark:border-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700"
+                                  v-tooltip.top="'Volver a proyectos'">
+                                <i class="pi pi-arrow-left text-[11px] text-gray-500 dark:text-gray-300"></i>
+                            </Link>
 
-                            <div class="flex flex-wrap items-center gap-3 mt-4">
-                                <div v-for="item in timeInvestedByUser" :key="item.user.id" class="flex items-center gap-2 bg-gray-50 dark:bg-zinc-800/50 rounded-full pl-1 pr-3 py-1 border border-gray-100 dark:border-zinc-700 shadow-sm">
-                                    <Avatar :image="item.user.profile_photo_url" shape="circle" size="normal" v-tooltip.top="item.user.name" />
-                                    <span class="text-xs font-semibold text-gray-600 dark:text-gray-300">{{ item.formattedTime }}</span>
-                                </div>
+                            <Tag :value="project.status" :severity="getStatusSeverity(project.status)" />
+
+                            <span class="inline-flex items-center gap-1 rounded-full border border-gray-200/70 bg-white/70 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-gray-500 dark:border-zinc-700 dark:bg-zinc-900/60 dark:text-zinc-400">
+                                <i class="pi pi-hashtag text-[9px]"></i>
+                                Proyecto #{{ project.id }}
+                            </span>
+
+                            <span class="hidden h-4 w-px bg-gray-200 dark:bg-zinc-700 sm:block"></span>
+
+                            <!-- Tiempo total invertido -->
+                            <span class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold"
+                                  :class="timeDifference?.isOverBudget
+                                      ? 'border-red-200 bg-red-50 text-red-600 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300'
+                                      : 'border-cyan-100 bg-cyan-50/80 text-cyan-700 dark:border-cyan-500/25 dark:bg-cyan-500/10 dark:text-cyan-300'"
+                                  v-tooltip.top="investedTooltip">
+                                <i class="pi pi-clock text-[10px]"></i>
+                                <span class="tabular-nums">{{ investedLabel }}</span>
+                                <template v-if="project.budgeted_hours">
+                                    <span class="h-3 w-px bg-current opacity-20"></span>
+                                    <span class="font-semibold tabular-nums opacity-70">{{ project.budgeted_hours }}h presup.</span>
+                                </template>
+                            </span>
+
+                            <!-- Avance de tareas -->
+                            <span class="inline-flex items-center gap-1.5 rounded-full border border-gray-200/80 bg-white/80 px-2.5 py-1 text-[11px] font-bold text-gray-600 dark:border-zinc-700 dark:bg-zinc-900/60 dark:text-zinc-300"
+                                  v-tooltip.top="`${taskStats.percent}% completado · ${taskStats.inProgress} en proceso`">
+                                <i class="pi pi-check-square text-[10px] text-emerald-500"></i>
+                                <span class="tabular-nums">{{ taskStats.done }}/{{ taskStats.total }}</span>
+                                <span class="tabular-nums opacity-60">{{ taskStats.percent }}%</span>
+                            </span>
+
+                            <!-- Acciones del proyecto -->
+                            <div class="ml-auto flex items-center gap-1.5">
+                                <Button icon="pi pi-pencil" outlined severity="secondary" size="small"
+                                        class="!rounded-xl"
+                                        v-tooltip.top="'Editar detalles'"
+                                        @click="$inertia.visit(route('projects.edit', project.id))" />
+                                <Button label="Nueva tarea" icon="pi pi-plus" size="small"
+                                        class="!rounded-xl !font-bold !text-[var(--primary-text-color)] shadow-sm"
+                                        @click="openCreateTaskModal" />
                             </div>
                         </div>
 
-                        <div class="flex items-center gap-3 w-full md:w-auto">
-                            <Button icon="pi pi-pencil" class="p-button-outlined p-button-secondary p-button-rounded" v-tooltip.top="'Editar Detalles'" @click="$inertia.visit(route('projects.edit', project.id))" />
-                            <Button label="Nueva tarea" icon="pi pi-plus" class="p-button-rounded p-button-primary !text-[var(--primary-text-color)] flex-1 md:flex-none" @click="openCreateTaskModal" />
+                        <!-- Título y datos generales -->
+                        <div class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                            <h1 class="flex min-w-0 items-center gap-2 text-lg font-extrabold leading-tight tracking-tight text-gray-900 dark:text-white md:text-xl">
+                                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-cyan-200/70 bg-cyan-100/70 dark:border-cyan-500/20 dark:bg-cyan-500/10">
+                                    <i class="pi pi-folder-open text-xs text-cyan-600 dark:text-cyan-400"></i>
+                                </span>
+                                <span class="break-words">{{ project.name }}</span>
+                            </h1>
+
+                            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-gray-500 dark:text-zinc-400">
+                                <span class="inline-flex items-center gap-1">
+                                    <i class="pi pi-building text-[10px]"></i>
+                                    {{ project.client?.name || 'Sin cliente' }}
+                                </span>
+                                <span class="inline-flex items-center gap-1" v-tooltip.top="'Fecha de inicio'">
+                                    <i class="pi pi-play text-[9px]"></i>
+                                    {{ formatDate(project.start_date) }}
+                                </span>
+                                <span class="inline-flex items-center gap-1" v-tooltip.top="'Fecha de entrega'">
+                                    <i class="pi pi-flag text-[9px]"></i>
+                                    {{ formatDate(project.end_date) }}
+                                </span>
+                            </div>
                         </div>
+
+                        <!-- Tiempo por persona: clic en una persona para filtrar sus tareas -->
+                        <div v-if="timeInvestedByUser.length" class="mt-2.5 flex flex-wrap items-center gap-1.5">
+                            <span class="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.14em] text-gray-400 dark:text-zinc-500">
+                                <i class="pi pi-users text-[9px]"></i>
+                                Tiempo por persona
+                            </span>
+
+                            <button v-for="item in timeInvestedByUser" :key="item.user.id"
+                                    type="button"
+                                    class="group inline-flex items-center gap-1.5 rounded-full border py-0.5 pl-1 pr-2.5 text-left transition-all duration-200"
+                                    :class="isUserFilterActive(item.user)
+                                        ? 'border-cyan-300 bg-cyan-50 ring-2 ring-cyan-200 dark:border-cyan-500/50 dark:bg-cyan-500/10 dark:ring-cyan-500/20'
+                                        : 'border-gray-100 bg-white hover:border-cyan-200 hover:bg-cyan-50/50 dark:border-zinc-700 dark:bg-zinc-800/50 dark:hover:border-cyan-500/30'"
+                                    :aria-pressed="isUserFilterActive(item.user)"
+                                    :title="`${item.user.name} · ${item.formattedTime} h registradas — clic para ver solo sus tareas`"
+                                    @click="toggleUserFilter(item.user)">
+                                <Avatar :image="item.user.profile_photo_url" shape="circle" size="small" class="!h-6 !w-6" />
+                                <span class="max-w-[9rem] truncate text-[11px] font-bold leading-tight text-gray-700 dark:text-gray-200">{{ item.user.name }}</span>
+                                <span class="text-[10px] font-bold leading-tight tabular-nums text-cyan-600 dark:text-cyan-400">{{ item.formattedTime }}</span>
+                                <i class="pi text-[9px] transition-colors"
+                                   :class="isUserFilterActive(item.user)
+                                       ? 'pi-check-circle text-cyan-600 dark:text-cyan-400'
+                                       : 'pi-filter text-gray-300 group-hover:text-cyan-500 dark:text-zinc-600'"></i>
+                            </button>
+                        </div>
+
                     </div>
+                </div>
 
+                <!-- Pestañas: tareas (kanban) y detalles -->
+                <div class="mt-4 rounded-[2rem] border border-gray-100 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 md:p-6">
                     <TabView class="custom-tabview">
                         <TabPanel header="Tareas">
-                            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mt-6">
-                                <!-- Clase kanban-column y data-status agregados para detectar el drop en móviles -->
-                                <div v-for="status in statuses" :key="status" 
-                                     class="flex flex-col bg-gray-50/50 dark:bg-zinc-800/30 rounded-3xl border border-gray-100 dark:border-zinc-800/50 h-full kanban-column" 
+                            <!-- Filtro activo por persona -->
+                            <div v-if="selectedUserFilter" class="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-200/70 bg-cyan-50/70 px-4 py-2.5 dark:border-cyan-500/25 dark:bg-cyan-500/10">
+                                <div class="flex min-w-0 items-center gap-2.5">
+                                    <Avatar :image="selectedUserFilter.profile_photo_url" shape="circle" size="small" />
+                                    <p class="min-w-0 text-xs font-bold text-cyan-800 dark:text-cyan-200">
+                                        Mostrando solo las tareas de <span class="break-words">{{ selectedUserFilter.name }}</span>
+                                        <span class="ml-1 font-semibold text-cyan-600/80 dark:text-cyan-300/80">
+                                            ({{ filteredTasks.length }} {{ filteredTasks.length === 1 ? 'tarea' : 'tareas' }})
+                                        </span>
+                                    </p>
+                                </div>
+                                <button type="button"
+                                        class="inline-flex items-center gap-1.5 rounded-full border border-cyan-200 bg-white px-3 py-1 text-[11px] font-bold text-cyan-700 transition-colors hover:bg-cyan-100 dark:border-cyan-500/30 dark:bg-zinc-900 dark:text-cyan-300 dark:hover:bg-cyan-500/20"
+                                        @click="clearUserFilter">
+                                    <i class="pi pi-times text-[9px]"></i>
+                                    Quitar filtro
+                                </button>
+                            </div>
+
+                            <!-- Clase kanban-column y data-status agregados para detectar el drop en móviles -->
+                            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-5" :class="selectedUserFilter ? 'mt-4' : 'mt-5'">
+                                <div v-for="status in statuses" :key="status"
+                                     class="flex flex-col bg-gray-50/60 dark:bg-zinc-800/20 rounded-3xl border border-gray-100 dark:border-zinc-800/60 h-full kanban-column"
                                      :data-status="status"
                                      @dragover.prevent @drop="onDrop(status)">
-                                    
-                                    <div class="p-4 sticky top-0 bg-transparent z-10 flex justify-center pointer-events-none">
-                                        <div class="flex items-center gap-3 px-4 py-2 rounded-xl border shadow-sm transition-all bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-800" :class="getKanbanHeaderStyle(status).container">
-                                            <div class="w-3.5 h-3.5 rounded-md shadow-sm" :class="getKanbanHeaderStyle(status).square"></div>
-                                            <span class="text-lg font-bold font-mono tracking-tight" :class="getKanbanHeaderStyle(status).text">
+
+                                    <div class="p-3">
+                                        <div class="flex items-center justify-between gap-2 rounded-2xl border px-3 py-2 shadow-sm transition-all"
+                                             :class="getKanbanHeaderStyle(status).container">
+                                            <div class="flex min-w-0 items-center gap-2">
+                                                <span class="h-2.5 w-2.5 shrink-0 rounded-full shadow-sm" :class="getKanbanHeaderStyle(status).square"></span>
+                                                <span class="truncate text-[11px] font-bold uppercase tracking-[0.12em]" :class="getKanbanHeaderStyle(status).text">
+                                                    {{ status }}
+                                                </span>
+                                            </div>
+                                            <span class="min-w-[1.75rem] rounded-full px-2 py-0.5 text-center text-xs font-extrabold tabular-nums"
+                                                  :class="getKanbanHeaderStyle(status).count">
                                                 {{ tasksByStatus[status].length }}
-                                            </span>
-                                            <span class="text-[10px] font-bold uppercase tracking-wider opacity-60 ml-1 translate-y-[1px]" :class="getKanbanHeaderStyle(status).text">
-                                                {{ status }}
                                             </span>
                                         </div>
                                     </div>
 
                                     <div class="px-3 pb-3 space-y-3 overflow-y-auto max-h-[55vh] custom-scrollbar overflow-x-hidden">
                                         <div v-for="task in tasksByStatus[status]" :key="task.id"
+                                             :id="'task-' + task.id"
                                              draggable="true"
                                              @dragstart="onDragStart(task)"
                                              @touchstart="onTouchStart($event, task)"
                                              @touchmove="onTouchMove($event)"
                                              @touchend="onTouchEnd($event)"
                                              @click="openEditTaskModal(task)"
-                                             class="group flex flex-col h-52 bg-white dark:bg-zinc-900 p-4 rounded-2xl border border-gray-200/50 dark:border-zinc-800 shadow-sm cursor-grab active:cursor-grabbing hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 relative select-none touch-manipulation overflow-hidden">
+                                             class="group flex flex-col h-52 bg-white dark:bg-zinc-900 p-4 rounded-2xl border border-gray-200/50 dark:border-zinc-800 shadow-sm cursor-grab active:cursor-grabbing hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 relative select-none touch-manipulation overflow-hidden scroll-mt-6"
+                                             :class="{ 'ring-2 ring-blue-500 ring-offset-2 ring-offset-white dark:ring-offset-zinc-900': highlightedTaskId === task.id }">
 
                                             <div class="flex justify-between items-start mb-1.5 pointer-events-none shrink-0">
                                                  <div class="flex items-start gap-2 flex-1 min-w-0">
@@ -746,7 +882,7 @@ const getKanbanHeaderStyle = (status) => {
                                                     {{ cleanText(task.description) }}
                                                 </p>
                                             </div>
-                                            
+
                                             <div class="flex flex-col gap-2 pt-2 mt-auto border-t border-gray-50 dark:border-zinc-800/50 pointer-events-none shrink-0">
                                                 <div class="flex items-center justify-between text-[10px] font-semibold tracking-wide text-gray-500 dark:text-gray-400 bg-gray-50/80 dark:bg-zinc-800/50 px-2 py-1.5 rounded-lg border border-gray-100 dark:border-zinc-700/50">
                                                     <div class="flex items-center gap-1.5" v-tooltip.top="'Inicio'">
@@ -759,13 +895,13 @@ const getKanbanHeaderStyle = (status) => {
                                                         <span>{{ formatDate(task.end_date) }}</span>
                                                     </div>
                                                 </div>
-                                                
+
                                                 <div class="flex items-center justify-between pointer-events-none">
                                                     <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-cyan-50 dark:bg-cyan-900/30 text-cyan-700 dark:text-cyan-400 text-xs font-bold border border-cyan-100 dark:border-cyan-800 shadow-sm" v-tooltip.top="'Tiempo Invertido'">
-                                                        <i class="pi pi-clock" style="font-size: 0.7rem"></i>
+                                                        <i class="pi pi-clock" style="font-size: 0.7rem;"></i>
                                                         <span>{{ task.total_hours_invested || '00:00' }} hrs</span>
                                                     </div>
-                                                    
+
                                                     <Avatar v-if="task.assignee" :image="task.assignee.profile_photo_url" shape="circle" size="small" class="border-2 border-white dark:border-zinc-800 shadow-sm" v-tooltip.left="task.assignee.name" />
                                                     <div v-else class="w-6 h-6 rounded-full bg-gray-100 dark:bg-zinc-800 flex items-center justify-center text-gray-400 border border-gray-200 dark:border-zinc-700">
                                                         <i class="pi pi-user text-[10px]"></i>
@@ -774,15 +910,17 @@ const getKanbanHeaderStyle = (status) => {
                                             </div>
                                         </div>
 
-                                        <div v-if="tasksByStatus[status].length === 0" class="flex flex-col items-center justify-center py-12 opacity-40">
-                                            <i class="pi pi-inbox text-3xl text-gray-300 dark:text-gray-600 mb-2"></i>
-                                            <p class="text-xs font-medium text-gray-400 dark:text-gray-500">Vacío</p>
+                                        <div v-if="tasksByStatus[status].length === 0" class="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-gray-200/80 py-10 dark:border-zinc-700/60">
+                                            <i class="pi pi-inbox text-2xl text-gray-300 dark:text-gray-600"></i>
+                                            <p class="text-xs font-medium text-gray-400 dark:text-gray-500">
+                                                {{ selectedUserFilter ? `Sin tareas de ${selectedUserFilter.name}` : 'Sin tareas' }}
+                                            </p>
                                         </div>
                                     </div>
                                 </div>
                             </div>
                         </TabPanel>
-                        
+
                         <TabPanel header="Detalles">
                             <div class="grid grid-cols-1 lg:grid-cols-3 gap-8 mt-4">
                                 <div class="lg:col-span-2 space-y-6">
@@ -929,7 +1067,7 @@ const getKanbanHeaderStyle = (status) => {
                                             </template>
                                         </ul>
                                     </div>
-                                    
+
                                     <div class="bg-white dark:bg-zinc-900 rounded-2xl p-6 border border-gray-200 dark:border-zinc-800">
                                         <h5 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-4">Equipo</h5>
                                          <div class="flex flex-wrap gap-2">
@@ -947,187 +1085,34 @@ const getKanbanHeaderStyle = (status) => {
             </div>
         </div>
 
-        <Dialog v-model:visible="isCreateTaskModalVisible" modal header=" " :style="{ width: '34rem' }" 
-            :pt="{ 
-                root: { class: 'dark:bg-zinc-900 rounded-[2rem] shadow-2xl border-0' },
-                header: { class: 'pt-6 px-8 pb-0 bg-transparent rounded-t-[2rem]' },
-                content: { class: 'px-8 pb-8 pt-2 bg-transparent rounded-b-[2rem] max-h-[80vh] overflow-y-auto custom-scrollbar' }
-            }">
-            <template #header>
-                <div class="flex items-center gap-3 w-full mb-1">
-                    <div class="w-10 h-10 rounded-full bg-cyan-100 dark:bg-cyan-900/50 flex items-center justify-center">
-                        <i class="pi pi-plus text-cyan-600 dark:text-cyan-400 text-lg font-bold"></i>
-                    </div>
-                    <span class="text-2xl font-bold text-gray-800 dark:text-white tracking-tight">Nueva tarea</span>
-                </div>
-            </template>
-            <form @submit.prevent="submitCreateTask" @keydown="handleTaskFormKeydown($event, createTaskForm, 'create')" class="flex flex-col gap-1.5 mt-1">
-                <div class="flex flex-col gap-1">
-                    <label for="title" class="text-sm font-semibold text-gray-700 dark:text-gray-300">Título <span class="text-red-500">*</span></label>
-                    <InputText id="title" v-model="createTaskForm.title" class="w-full !rounded-xl" :class="{'p-invalid': createTaskForm.errors.title }" placeholder="Ej: Diseñar mockup" required />
-                </div>
-                <div class="flex flex-col gap-1">
-                    <div class="flex items-center justify-between">
-                        <label class="text-sm font-semibold text-gray-700 dark:text-gray-300">Actividades</label>
-                        <Button type="button" label="Agregar" icon="pi pi-plus" text size="small"
-                                class="!rounded-lg text-xs font-semibold" @click="addActivityAndFocus(createTaskForm, 'create')" />
-                    </div>
-                    <div v-if="createTaskForm.activities.length" class="flex flex-col gap-1.5">
-                        <div v-for="(activity, index) in createTaskForm.activities" :key="activity._key" class="flex items-start gap-2">
-                            <Checkbox :modelValue="activity.is_done" :binary="true" :inputId="`create-activity-done-${index}`"
-                                      class="mt-2 shrink-0"
-                                      @update:modelValue="handleActivityDoneChange(createTaskForm, activity, $event)" />
-                            <Textarea v-model="activity.title" :id="`create-activity-title-${index}`" rows="1" autoResize
-                                      class="flex-1 !rounded-xl !py-1.5 !text-sm"
-                                      :class="{ 'line-through text-gray-400 dark:text-gray-500': activity.is_done }"
-                                      placeholder="Ej: Maquetar la portada"
-                                      @keydown.enter.exact="handleActivityEnter($event, createTaskForm, 'create', index)" />
-                            <Button type="button" icon="pi pi-trash" text severity="danger"
-                                    class="!rounded-lg !p-2" @click="removeActivityRow(createTaskForm, index)" />
-                        </div>
-                        <p class="text-[11px] text-gray-400 dark:text-gray-500">
-                            Enter en una actividad crea la siguiente · Ctrl+Enter agrega una nueva · Shift+Enter salto de línea · Ctrl+S guarda
-                        </p>
-                    </div>
-                    <p v-else class="rounded-xl border border-dashed border-gray-200 dark:border-zinc-700 px-3 py-2 text-xs italic text-gray-400 dark:text-gray-500">
-                        Agrega las actividades que hay que realizar en esta tarea.
-                    </p>
-                </div>
-                <div class="flex flex-col gap-1">
-                    <label for="assignee" class="text-sm font-semibold text-gray-700 dark:text-gray-300">Asignar a <span class="text-red-500">*</span></label>
-                    <Dropdown id="assignee" v-model="createTaskForm.assigned_to" :options="allUsers" optionLabel="name" optionValue="id" placeholder="Seleccionar" class="w-full !rounded-xl" :class="{'p-invalid': createTaskForm.errors.assigned_to }" filter required />
-                </div>
-                <div class="grid grid-cols-2 gap-3">
-                    <div class="flex flex-col gap-1">
-                        <label for="start_date" class="text-sm font-semibold text-gray-700 dark:text-gray-300">Inicio</label>
-                        <Calendar id="start_date" v-model="createTaskForm.start_date" dateFormat="yy-mm-dd" class="w-full !rounded-xl" />
-                    </div>
-                    <div class="flex flex-col gap-1">
-                        <label for="end_date" class="text-sm font-semibold text-gray-700 dark:text-gray-300">Término</label>
-                        <Calendar id="end_date" v-model="createTaskForm.end_date" dateFormat="yy-mm-dd" class="w-full !rounded-xl" />
-                    </div>
-                </div>
-                 <div class="flex items-center justify-between bg-gray-50 dark:bg-zinc-800/50 px-4 py-3 rounded-2xl border border-gray-100 dark:border-zinc-700 mt-0.5">
-                     <div class="flex items-center gap-2">
-                         <i class="pi pi-flag-fill" :class="createTaskForm.is_high_priority ? 'text-red-500 drop-shadow-sm' : 'text-gray-300 dark:text-gray-600'"></i>
-                         <span class="text-sm font-semibold text-gray-700 dark:text-gray-300">Marcar como Alta Prioridad</span>
-                     </div>
-                     <InputSwitch v-model="createTaskForm.is_high_priority" />
-                </div>
-                <div class="flex justify-end gap-3 mt-2">
-                    <Button label="Cancelar" text severity="secondary" class="!rounded-xl font-medium" @click="isCreateTaskModalVisible = false" />
-                    <Button label="Crear tarea" icon="pi pi-check" type="submit" :loading="createTaskForm.processing" class="!rounded-xl font-medium !text-[var(--primary-text-color)]" />
-                </div>
-            </form>
-        </Dialog>
+        <!-- Crear / editar tarea (mismo lenguaje visual que el asistente) -->
+        <TaskFormDialog
+            v-model:visible="isCreateTaskModalVisible"
+            mode="create"
+            :form="createTaskForm"
+            :users="allUsers"
+            :project-name="project?.name"
+            task-status="Pendiente"
+            @submit="submitCreateTask"
+        />
 
-        <Dialog v-model:visible="isEditTaskModalVisible" modal header=" " :style="{ width: '50rem' }" 
-            :pt="{ 
-                root: { class: 'dark:bg-zinc-900 rounded-[2rem] shadow-2xl border-0' },
-                header: { class: 'pt-6 px-8 pb-0 bg-transparent rounded-t-[2rem]' },
-                content: { class: 'px-8 pb-8 pt-2 bg-transparent rounded-b-[2rem] max-h-[80vh] overflow-y-auto custom-scrollbar' }
-            }">
-             <template #header>
-                <div class="flex items-center gap-3 w-full mb-1">
-                    <div class="w-10 h-10 rounded-full bg-gray-100 dark:bg-gray-500/20 flex items-center justify-center">
-                        <i class="pi pi-pencil text-gray-600 dark:text-gray-400 text-lg font-bold"></i>
-                    </div>
-                    <span class="text-2xl font-bold text-gray-800 dark:text-white tracking-tight">Editar Tarea</span>
-                </div>
-            </template>
-            <form @submit.prevent="submitUpdateTask" @keydown="handleTaskFormKeydown($event, editTaskForm, 'edit')" class="flex flex-col gap-1.5 mt-0">
-                <div class="flex flex-col gap-1">
-                    <label for="edit-title" class="text-sm font-semibold text-gray-700 dark:text-gray-300">Título <span class="text-red-500">*</span></label>
-                    <InputText id="edit-title" v-model="editTaskForm.title" class="w-full !rounded-xl" :class="{'p-invalid': editTaskForm.errors.title }" required />
-                </div>
-                <div class="flex flex-col gap-1">
-                    <div class="flex items-center justify-between">
-                        <label class="text-sm font-semibold text-gray-700 dark:text-gray-300">Actividades</label>
-                        <Button type="button" label="Agregar" icon="pi pi-plus" text size="small"
-                                class="!rounded-lg text-xs font-semibold" @click="addActivityAndFocus(editTaskForm, 'edit')" />
-                    </div>
-                    <div v-if="editTaskForm.activities.length" class="flex flex-col gap-1.5">
-                        <div v-for="(activity, index) in editTaskForm.activities" :key="activity._key" class="flex items-start gap-2">
-                            <Checkbox :modelValue="activity.is_done" :binary="true" :inputId="`edit-activity-done-${index}`"
-                                      class="mt-2 shrink-0"
-                                      @update:modelValue="handleActivityDoneChange(editTaskForm, activity, $event)" />
-                            <Textarea v-model="activity.title" :id="`edit-activity-title-${index}`" rows="1" autoResize
-                                      class="flex-1 !rounded-xl !py-1.5 !text-sm"
-                                      :class="{ 'line-through text-gray-400 dark:text-gray-500': activity.is_done }"
-                                      placeholder="Actividad de la tarea"
-                                      @keydown.enter.exact="handleActivityEnter($event, editTaskForm, 'edit', index)" />
-                            <Button type="button" icon="pi pi-trash" text severity="danger"
-                                    class="!rounded-lg !p-2" @click="removeActivityRow(editTaskForm, index)" />
-                        </div>
-                        <p class="text-[11px] text-gray-400 dark:text-gray-500">
-                            Enter en una actividad crea la siguiente · Ctrl+Enter agrega una nueva · Shift+Enter salto de línea · Ctrl+S guarda
-                        </p>
-                    </div>
-                    <p v-else class="rounded-xl border border-dashed border-gray-200 dark:border-zinc-700 px-3 py-2 text-xs italic text-gray-400 dark:text-gray-500">
-                        Agrega las actividades que hay que realizar en esta tarea.
-                    </p>
-                </div>
-                <div class="flex flex-col gap-1">
-                    <label for="edit-assignee" class="text-sm font-semibold text-gray-700 dark:text-gray-300">Asignar a <span class="text-red-500">*</span></label>
-                    <Dropdown id="edit-assignee" v-model="editTaskForm.assigned_to" :options="allUsers" optionLabel="name" optionValue="id" placeholder="Seleccionar" class="w-full !rounded-xl" :class="{'p-invalid': editTaskForm.errors.assigned_to }" filter required />
-                </div>
-                
-                <div class="grid grid-cols-2 gap-3">
-                    <div class="flex flex-col gap-1">
-                        <label for="edit-start_date" class="text-sm font-semibold text-gray-700 dark:text-gray-300">Inicio</label>
-                        <Calendar id="edit-start_date" v-model="editTaskForm.start_date" dateFormat="yy-mm-dd" class="w-full !rounded-xl" />
-                    </div>
-                    <div class="flex flex-col gap-1">
-                        <label for="edit-end_date" class="text-sm font-semibold text-gray-700 dark:text-gray-300">Término</label>
-                        <Calendar id="edit-end_date" v-model="editTaskForm.end_date" dateFormat="yy-mm-dd" class="w-full !rounded-xl" />
-                    </div>
-                </div>
-
-                <!-- Sección: Edición de Tiempos Registrados -->
-                <div v-if="editTaskForm.time_logs && editTaskForm.time_logs.length > 0" class="flex flex-col gap-2 pt-2 border-t border-gray-100 dark:border-zinc-800">
-                    <div class="flex justify-between items-center mb-1">
-                        <label class="text-sm font-semibold text-gray-700 dark:text-gray-300">Tiempos Registrados</label>
-                        <span class="text-[10px] bg-gray-100 dark:bg-zinc-800 text-gray-500 px-2 py-1 rounded-full font-bold uppercase">{{ editTaskForm.time_logs.length }} sesiones</span>
-                    </div>
-                    
-                    <div class="max-h-44 overflow-y-auto overflow-x-hidden pr-2 custom-scrollbar flex flex-col gap-2">
-                        <div v-for="(log, index) in editTaskForm.time_logs" :key="log.id" class="flex items-center justify-between bg-gray-50/50 dark:bg-zinc-800/30 px-3 py-2 rounded-2xl border border-gray-200/60 dark:border-zinc-700 shadow-sm transition-all hover:bg-gray-50">
-                            <div class="flex flex-col">
-                                <span class="text-xs text-gray-600 dark:text-gray-300 font-semibold"><i class="pi pi-calendar mr-1.5 text-gray-400"></i>{{ formatDateTime(log.start_time) }}</span>
-                                <span class="text-[11px] font-medium text-gray-500 dark:text-gray-500 ml-4.5 mt-0.5" v-if="log.end_time">Terminó a las {{ formatDateTime(log.end_time).split(',')[1] }}</span>
-                                <span class="text-[11px] font-bold text-cyan-600 dark:text-cyan-400 ml-4 mt-0.5 animate-pulse" v-else>
-                                    En progreso ({{ getOngoingDuration(log.start_time) }})...
-                                </span>
-                            </div>
-                            <div class="flex items-center gap-2">
-                                <InputNumber fluid v-model="editTaskForm.time_logs[index].duration_minutes" :min="0" suffix=" min" class="w-24 !rounded-lg" inputClass="!text-sm !py-1.5 font-bold text-center bg-white dark:bg-zinc-900 border-gray-200" :disabled="!log.end_time" />
-                            </div>
-                        </div>
-                    </div>
-                    <small class="text-gray-400 text-[11px] mt-0"><i class="pi pi-info-circle mr-1"></i>Puedes ajustar los minutos de las sesiones terminadas.</small>
-                </div>
-
-                <div class="flex items-center justify-between bg-gray-50 dark:bg-zinc-800/50 px-4 py-3 rounded-2xl border border-gray-100 dark:border-zinc-700 mt-0.5">
-                     <div class="flex items-center gap-2">
-                         <i class="pi pi-flag-fill" :class="editTaskForm.is_high_priority ? 'text-red-500 drop-shadow-sm' : 'text-gray-300 dark:text-gray-600'"></i>
-                         <span class="text-sm font-semibold text-gray-700 dark:text-gray-300">Marcar como Alta Prioridad</span>
-                     </div>
-                     <InputSwitch v-model="editTaskForm.is_high_priority" />
-                </div>
-                
-                <div class="flex justify-between mt-3 bg-gray-50 dark:bg-zinc-900/50 -mx-8 -mb-8 px-6 py-4 rounded-b-[2rem] border-t border-gray-100 dark:border-zinc-800">
-                    <Button label="Eliminar" icon="pi pi-trash" severity="danger" text @click="askDeleteTask" class="!rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 font-semibold px-4" />
-                    <div class="flex gap-3">
-                        <Button label="Cancelar" text severity="secondary" class="!rounded-xl font-medium" @click="isEditTaskModalVisible = false" />
-                        <Button label="Guardar" icon="pi pi-check" type="submit" :loading="editTaskForm.processing" class="!text-[var(--primary-text-color)] !rounded-xl" />
-                    </div>
-                </div>
-            </form>
-        </Dialog>
+        <TaskFormDialog
+            v-model:visible="isEditTaskModalVisible"
+            mode="edit"
+            :form="editTaskForm"
+            :users="allUsers"
+            :project-name="project?.name"
+            :task-status="editTaskStatus"
+            :format-date-time="formatDateTime"
+            :get-ongoing-duration="getOngoingDuration"
+            @submit="submitUpdateTask"
+            @delete="askDeleteTask"
+        />
 
         <!-- Confirmación antes de eliminar la tarea -->
         <Dialog v-model:visible="isDeleteTaskConfirmVisible" modal :showHeader="false" :style="{ width: '26rem' }"
             :pt="{
+                mask: { class: '!z-[9999]' },
                 root: { class: 'dark:bg-zinc-900 rounded-[2rem] shadow-2xl border-0' },
                 content: { class: 'p-8 bg-transparent rounded-[2rem]' }
             }">
@@ -1139,8 +1124,15 @@ const getKanbanHeaderStyle = (status) => {
                 <p class="mb-6 text-gray-600 dark:text-gray-400 leading-relaxed text-sm">
                     ¿Seguro que quieres eliminar la tarea
                     <span class="font-semibold text-gray-700 dark:text-gray-200">"{{ selectedTask?.title }}"</span>?
-                    El tiempo invertido se descontará automáticamente del proyecto. Esta acción no se puede deshacer.
+                    Esta acción no se puede deshacer.
                 </p>
+                <div
+                    v-if="selectedTaskTimeWarning"
+                    class="mb-6 flex w-full items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-left text-xs font-medium leading-relaxed text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+                >
+                    <i class="pi pi-clock mt-0.5 text-[11px]"></i>
+                    <span>{{ selectedTaskTimeWarning }}</span>
+                </div>
                 <div class="flex items-center gap-3 w-full">
                     <Button label="Cancelar" outlined severity="secondary" @click="cancelDeleteTask" class="w-full !rounded-xl font-semibold" />
                     <Button label="Sí, eliminar" severity="danger" @click="confirmDeleteTask" :loading="deletingTask" class="w-full !rounded-xl bg-red-500 border-red-500 hover:bg-red-600 font-semibold shadow-lg shadow-red-500/30" />

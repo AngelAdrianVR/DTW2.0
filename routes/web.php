@@ -155,6 +155,9 @@ Route::patch('/projects/{project}/update-status', [ProjectController::class, 'up
 
 // Rutas para Tareas --------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------------------
+// Asistente de tareas: el dock flotante de AppLayout consulta aquí las tareas
+// «En proceso» del usuario en cualquier módulo. Responde JSON.
+Route::get('/tareas/en-proceso', [TaskController::class, 'active'])->middleware('auth')->name('tasks.active');
 Route::resource('tasks', TaskController::class)->except(['index', 'create', 'edit', 'show'])->middleware('auth');
 Route::patch('/tasks/{task}/update-status', [TaskController::class, 'updateStatus'])->middleware('auth')->name('tasks.updateStatus');
 Route::patch('/tasks/{task}/activities/{activity}/toggle', [TaskController::class, 'toggleActivity'])->middleware('auth')->name('tasks.activities.toggle');
