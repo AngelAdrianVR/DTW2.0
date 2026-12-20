@@ -28,6 +28,8 @@ use App\Http\Controllers\TpspProductionOrderController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WebContentController;
 use App\Models\SiteSetting;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -158,6 +160,40 @@ Route::patch('/projects/{project}/update-status', [ProjectController::class, 'up
 // Asistente de tareas: el dock flotante de AppLayout consulta aquí las tareas
 // «En proceso» del usuario en cualquier módulo. Responde JSON.
 Route::get('/tareas/en-proceso', [TaskController::class, 'active'])->middleware('auth')->name('tasks.active');
+
+// Migración de datos de tareas: convierte `tasks.description` en el checklist
+// `task_activities` (equivale a `php artisan tasks:descriptions-to-activities`).
+// El servidor no tiene terminal, así que se dispara abriendo esta URL con
+// sesión de administrador. Es idempotente (se puede abrir varias veces sin
+// duplicar actividades) y registra la migración en `migrations`.
+// Con ?dry=1 sólo informa cuántas actividades crearía.
+// La URL va en /tareas/... (como /tareas/en-proceso) para no chocar con
+// `tasks/{task}` del resource de tasks, que sólo acepta PUT/PATCH/DELETE.
+Route::get('/tareas/descripciones-a-actividades', function (\Illuminate\Http\Request $request) {
+    $dryRun = $request->boolean('dry');
+
+    $exitCode = Artisan::call(
+        'tasks:descriptions-to-activities',
+        $dryRun ? ['--dry-run' => true] : []
+    );
+
+    // Si el comando terminó bien, la migración queda registrada en
+    // `migrations` para que `php artisan migrate` no la vuelva a pedir.
+    if (! $dryRun && $exitCode === 0) {
+        $migration = '2026_12_19_000100_migrate_task_descriptions_to_activities';
+
+        if (! DB::table('migrations')->where('migration', $migration)->exists()) {
+            DB::table('migrations')->insert([
+                'migration' => $migration,
+                'batch' => (int) DB::table('migrations')->max('batch') + 1,
+            ]);
+        }
+    }
+
+    return response(Artisan::output(), 200)
+        ->header('Content-Type', 'text/plain; charset=UTF-8');
+})->middleware(['auth', 'admin'])->name('tasks.descriptions-to-activities');
+
 Route::resource('tasks', TaskController::class)->except(['index', 'create', 'edit', 'show'])->middleware('auth');
 Route::patch('/tasks/{task}/update-status', [TaskController::class, 'updateStatus'])->middleware('auth')->name('tasks.updateStatus');
 Route::patch('/tasks/{task}/activities/{activity}/toggle', [TaskController::class, 'toggleActivity'])->middleware('auth')->name('tasks.activities.toggle');
