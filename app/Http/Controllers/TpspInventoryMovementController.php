@@ -30,20 +30,20 @@ class TpspInventoryMovementController extends Controller
         // 2. Filtrar por fecha de inicio
         if ($request->filled('date_start')) {
             // Asegurarse que compare desde el inicio del día
-            $query->where('created_at', '>=', $request->date_start . ' 00:00:00');
+            $query->where('created_at', '>=', $request->date_start.' 00:00:00');
         }
 
         // 3. Filtrar por fecha de fin
         if ($request->filled('date_end')) {
             // Asegurarse que compare hasta el final del día
-            $query->where('created_at', '<=', $request->date_end . ' 23:59:59');
+            $query->where('created_at', '<=', $request->date_end.' 23:59:59');
         }
 
         // --- FIN DE FILTROS ---
 
         // Cargar el producto relacionado y ordenar por más reciente
         $movements = $query->orderBy('created_at', 'desc')
-                          ->paginate(50); // Paginado es buena idea aquí
+            ->paginate(50); // Paginado es buena idea aquí
 
         return $movements;
     }
@@ -58,19 +58,19 @@ class TpspInventoryMovementController extends Controller
             'product_id' => 'required|exists:tpsp_products,id',
             'type' => 'required|string', // Considera validación 'in:Compra,Venta,etc.'
             'quantity' => 'required|integer|not_in:0',
-            
+
             // Validación condicional para los nuevos campos de precio
             'unit_price' => [
                 Rule::requiredIf($request->type === 'Venta'),
                 'nullable',
                 'numeric',
-                'min:0'
+                'min:0',
             ],
             'total_price' => [
                 Rule::requiredIf($request->type === 'Venta'),
                 'nullable',
                 'numeric',
-                'min:0'
+                'min:0',
             ],
             'notes' => 'nullable|string',
             'reference_type' => 'nullable|string',
@@ -81,16 +81,16 @@ class TpspInventoryMovementController extends Controller
             // Usar una transacción para asegurar la integridad de los datos
             // Si falla la actualización de stock, no se crea el movimiento.
             $movement = DB::transaction(function () use ($validatedData) {
-                
+
                 // 1. Crear el movimiento de inventario
-                $movement = TpspInventoryMovement::create($validatedData + [ 'reference_type' => 'App\Models\tpspProductionOrder']);
+                $movement = TpspInventoryMovement::create($validatedData + ['reference_type' => 'App\Models\tpspProductionOrder']);
 
                 // 2. Actualizar el stock del producto
                 $product = tpspProduct::find($validatedData['product_id']);
-                
+
                 // $product->stock += $validatedData['quantity'];
                 // Usar increment/decrement es más seguro para concurrencia
-                
+
                 if ($validatedData['quantity'] > 0) {
                     $product->increment('stock', $validatedData['quantity']);
                 } else {
@@ -107,7 +107,7 @@ class TpspInventoryMovementController extends Controller
 
         } catch (\Exception $e) {
             // Si algo falla, la transacción hace rollback
-            return response()->json(['message' => 'Error al registrar el movimiento: ' . $e->getMessage()], 500);
+            return response()->json(['message' => 'Error al registrar el movimiento: '.$e->getMessage()], 500);
         }
     }
 
@@ -129,12 +129,12 @@ class TpspInventoryMovementController extends Controller
 
         // 1. Filtrar por fecha de inicio
         if ($request->filled('date_start')) {
-            $query->where('created_at', '>=', $request->date_start . ' 00:00:00');
+            $query->where('created_at', '>=', $request->date_start.' 00:00:00');
         }
 
         // 2. Filtrar por fecha de fin
         if ($request->filled('date_end')) {
-            $query->where('created_at', '<=', $request->date_end . ' 23:59:59');
+            $query->where('created_at', '<=', $request->date_end.' 23:59:59');
         }
 
         // --- FIN DE FILTROS ---

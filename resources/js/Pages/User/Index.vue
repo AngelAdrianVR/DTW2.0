@@ -154,6 +154,11 @@ const getStatusSeverity = (isVerified) => (isVerified ? 'success' : 'warn');
                                 </div>
                             </template>
                         </Column>
+                        <Column field="role" header="Rol" sortable style="width: 12%">
+                            <template #body="{ data }">
+                                <Tag :value="data.role_label" :severity="data.role === 'admin' ? 'danger' : 'info'" />
+                            </template>
+                        </Column>
                          <Column field="email_verified_at" header="Verificado" sortable>
                             <template #body="{ data }">
                                 <Tag :value="data.email_verified_at ? 'Verificado' : 'Pendiente'"
@@ -192,6 +197,7 @@ const getStatusSeverity = (isVerified) => (isVerified ? 'success' : 'warn');
                         <template #subtitle><span class="text-gray-500 dark:text-zinc-500 text-sm">{{ user.email }}</span></template>
                         <template #content>
                             <p class="text-sm text-gray-600 dark:text-zinc-400 mt-2">Registrado: {{ formatDate(user.created_at) }}</p>
+                            <Tag class="mt-2" :value="user.role_label" :severity="user.role === 'admin' ? 'danger' : 'info'" />
                         </template>
                         <template #footer>
                              <div class="flex justify-end">

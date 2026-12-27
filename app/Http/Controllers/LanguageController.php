@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Session;
 
@@ -11,13 +10,13 @@ class LanguageController extends Controller
     /**
      * Cambia el idioma de la aplicación y lo guarda en la sesión.
      *
-     * @param string $locale
+     * @param  string  $locale
      * @return \Illuminate\Http\RedirectResponse
      */
     public function switch($locale)
     {
         // Valida que el idioma esté permitido (ej. 'en' o 'es')
-        if (!in_array($locale, ['en', 'es'])) {
+        if (! in_array($locale, ['en', 'es'])) {
             abort(400, 'Idioma no soportado.');
         }
 

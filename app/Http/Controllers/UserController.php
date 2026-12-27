@@ -4,19 +4,21 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use Illuminate\Http\Request;
-use Inertia\Inertia;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rules;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules;
+use Inertia\Inertia;
 
 class UserController extends Controller
 {
     public function index(Request $request)
     {
+        $this->authorize('viewAny', User::class);
+
         $users = User::query()
             ->when($request->input('search'), function ($query, $search) {
                 $query->where('name', 'like', "%{$search}%")
-                      ->orWhere('email', 'like', "%{$search}%");
+                    ->orWhere('email', 'like', "%{$search}%");
             })
             ->latest()
             ->paginate(10)
@@ -24,7 +26,7 @@ class UserController extends Controller
 
         return Inertia::render('User/Index', [
             'users' => $users,
-            'filters' => $request->only('search')
+            'filters' => $request->only('search'),
         ]);
     }
 
@@ -33,7 +35,11 @@ class UserController extends Controller
      */
     public function create()
     {
-        return Inertia::render('User/Create');
+        $this->authorize('create', User::class);
+
+        return Inertia::render('User/Create', [
+            'roles' => User::ROLES,
+        ]);
     }
 
     /**
@@ -41,21 +47,23 @@ class UserController extends Controller
      */
     public function store(Request $request)
     {
+        $this->authorize('create', User::class);
+
         $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:'.User::class,
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
+            'role' => ['required', Rule::in(array_keys(User::ROLES))],
         ]);
 
         User::create([
             'name' => $request->name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
+            'role' => $request->role,
         ]);
 
-        // La redirección asume que tienes una ruta llamada 'users.index'.
-        // Si no la tienes, puedes cambiarla a 'dashboard' o a donde prefieras.
-        return redirect()->route('dashboard')->with('success', 'Usuario creado correctamente.');
+        return redirect()->route('users.index')->with('success', 'Usuario creado correctamente.');
     }
 
     /**
@@ -63,8 +71,12 @@ class UserController extends Controller
      */
     public function edit(User $user)
     {
+        $this->authorize('update', $user);
+
         return Inertia::render('User/Edit', [
-            'user' => $user
+            'user' => $user,
+            'roles' => User::ROLES,
+            'isLastAdmin' => $this->isLastAdmin($user),
         ]);
     }
 
@@ -73,6 +85,8 @@ class UserController extends Controller
      */
     public function update(Request $request, User $user)
     {
+        $this->authorize('update', $user);
+
         $request->validate([
             'name' => 'required|string|max:255',
             'email' => [
@@ -80,17 +94,53 @@ class UserController extends Controller
                 'string',
                 'email',
                 'max:255',
-                Rule::unique(User::class)->ignore($user->id)
+                Rule::unique(User::class)->ignore($user->id),
             ],
+            'role' => ['required', Rule::in(array_keys(User::ROLES))],
         ]);
 
-        $user->update($request->only('name', 'email'));
+        // Nunca dejar el sistema sin administradores.
+        if ($user->isAdmin() && $request->role !== User::ROLE_ADMIN && $this->isLastAdmin($user)) {
+            return redirect()->back()->withErrors([
+                'role' => 'No puedes quitar el rol de administrador al último administrador.',
+            ]);
+        }
+
+        $user->update($request->only('name', 'email', 'role'));
 
         return redirect()->route('users.index')->with('success', 'Usuario actualizado correctamente.');
     }
 
+    /**
+     * Elimina una cuenta. No permite borrarse a sí mismo ni quedarse sin
+     * administradores.
+     */
+    public function destroy(Request $request, User $user)
+    {
+        $this->authorize('delete', $user);
+
+        if ($request->user()->is($user)) {
+            return redirect()->back()->with('error', 'No puedes eliminar tu propia cuenta.');
+        }
+
+        if ($this->isLastAdmin($user)) {
+            return redirect()->back()->with('error', 'No puedes eliminar al último administrador.');
+        }
+
+        $user->delete();
+
+        return redirect()->route('users.index')->with('success', 'Usuario eliminado correctamente.');
+    }
+
+    private function isLastAdmin(User $user): bool
+    {
+        return $user->isAdmin() && User::where('role', User::ROLE_ADMIN)->count() <= 1;
+    }
+
     public function show(User $user)
     {
+        $this->authorize('view', $user);
+
         // Cargar relaciones necesarias para evitar N+1 queries
         $user->load([
             'assignedTasks' => function ($query) {
@@ -102,13 +152,13 @@ class UserController extends Controller
             'quotes' => function ($query) {
                 $query->with('client:id,name')->latest();
             },
-            'timeLogs' // Necesario para calcular el tiempo total invertido
+            'timeLogs', // Necesario para calcular el tiempo total invertido
         ]);
 
         // Calcular estadísticas
         $completedTasksCount = $user->assignedTasks->where('status', 'Completada')->count();
         $totalMinutes = $user->timeLogs->sum('duration_minutes');
-        
+
         // Formatear el tiempo total a HH:MM
         $hours = floor($totalMinutes / 60);
         $minutes = $totalMinutes % 60;
@@ -121,7 +171,7 @@ class UserController extends Controller
                 'totalTimeInvested' => $totalTimeInvested,
                 'quotesCount' => $user->quotes->count(),
                 'projectsCount' => $user->projects->count(),
-            ]
+            ],
         ]);
     }
 }

@@ -13,12 +13,12 @@ return new class extends Migration
     {
         Schema::table('tpsp_production_orders', function (Blueprint $table) {
             // Se agrega quantity_produced si no existe (usada en addProgress)
-            if (!Schema::hasColumn('tpsp_production_orders', 'quantity_produced')) {
+            if (! Schema::hasColumn('tpsp_production_orders', 'quantity_produced')) {
                 $table->integer('quantity_produced')->default(0)->after('quantity_requested');
             }
-            
+
             // Se agrega quantity_delivered si no existe (la que está causando el error)
-            if (!Schema::hasColumn('tpsp_production_orders', 'quantity_delivered')) {
+            if (! Schema::hasColumn('tpsp_production_orders', 'quantity_delivered')) {
                 $table->integer('quantity_delivered')->default(0)->after('quantity_produced');
             }
         });

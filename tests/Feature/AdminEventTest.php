@@ -64,7 +64,7 @@ class AdminEventTest extends TestCase
     {
         $event = $this->makeEvent(['slug' => 'reto-2026']);
 
-        $response = $this->actingAs(User::factory()->create())->put('/admin/events/' . $event->id, [
+        $response = $this->actingAs(User::factory()->create())->put('/admin/events/'.$event->id, [
             'slug' => 'reto-2026',
             'spanish_title' => 'Reto 2026 (actualizado)',
             'is_published' => false,
@@ -89,7 +89,7 @@ class AdminEventTest extends TestCase
 
         // El formulario de edición manda POST + `_method=put` porque la portada
         // fuerza multipart/form-data y PHP no parsea ese cuerpo en un PUT.
-        $response = $this->actingAs(User::factory()->create())->post('/admin/events/' . $event->id, [
+        $response = $this->actingAs(User::factory()->create())->post('/admin/events/'.$event->id, [
             '_method' => 'put',
             'slug' => 'reto-2026',
             'spanish_title' => 'Reto 2026 (actualizado)',
@@ -113,7 +113,7 @@ class AdminEventTest extends TestCase
         $event = $this->makeEvent(['is_published' => true]);
 
         $this->actingAs(User::factory()->create())
-            ->patch('/admin/events/' . $event->id . '/publish')
+            ->patch('/admin/events/'.$event->id.'/publish')
             ->assertSessionHas('flash');
 
         $this->assertFalse($event->fresh()->is_published);
@@ -131,7 +131,7 @@ class AdminEventTest extends TestCase
             'custom_answer' => 'Automatizar el inventario',
         ]);
 
-        $response = $this->actingAs(User::factory()->create())->get('/admin/events/' . $event->id);
+        $response = $this->actingAs(User::factory()->create())->get('/admin/events/'.$event->id);
 
         $response->assertOk();
         $response->assertInertia(fn (Assert $page) => $page
@@ -154,7 +154,7 @@ class AdminEventTest extends TestCase
         ]);
 
         $this->actingAs(User::factory()->create())
-            ->delete('/admin/events/' . $event->id . '/registrations/' . $registration->id)
+            ->delete('/admin/events/'.$event->id.'/registrations/'.$registration->id)
             ->assertSessionHas('flash');
 
         $this->assertDatabaseCount('event_registrations', 0);
@@ -171,7 +171,7 @@ class AdminEventTest extends TestCase
         ]);
 
         $this->actingAs(User::factory()->create())
-            ->delete('/admin/events/' . $event->id)
+            ->delete('/admin/events/'.$event->id)
             ->assertSessionHas('flash');
 
         $this->assertDatabaseCount('events', 0);
@@ -190,7 +190,7 @@ class AdminEventTest extends TestCase
             'locale' => 'es',
         ]);
 
-        $this->actingAs($user)->post('/admin/events/' . $event->id . '/winners', [
+        $this->actingAs($user)->post('/admin/events/'.$event->id.'/winners', [
             'event_registration_id' => $registration->id,
             'name' => 'Ana Torres',
             'spanish_prize' => 'Sitio web completo',
@@ -204,7 +204,7 @@ class AdminEventTest extends TestCase
         $this->assertSame('Ferretería del Norte', $winner->business_name);
         $this->assertSame($event->event_date?->toDateString(), $winner->awarded_at?->toDateString());
 
-        $this->actingAs($user)->put('/admin/events/' . $event->id . '/winners/' . $winner->id, [
+        $this->actingAs($user)->put('/admin/events/'.$event->id.'/winners/'.$winner->id, [
             'name' => 'Ana Torres',
             'spanish_prize' => 'Sitio web y auditoría',
             'is_published' => false,
@@ -218,7 +218,7 @@ class AdminEventTest extends TestCase
         $this->assertSame(1, $winner->sort_order);
 
         $this->actingAs($user)
-            ->delete('/admin/events/' . $event->id . '/winners/' . $winner->id)
+            ->delete('/admin/events/'.$event->id.'/winners/'.$winner->id)
             ->assertSessionHas('flash');
 
         $this->assertDatabaseCount('event_winners', 0);

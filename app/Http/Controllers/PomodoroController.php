@@ -2,8 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Controllers\Controller;
-use App\Models\PomodoroSetting;
 use App\Models\Task; // Asegúrate que la ruta a tu modelo Task sea correcta
 use App\Models\TimeLog;
 use Carbon\Carbon;
@@ -52,7 +50,6 @@ class PomodoroController extends Controller
         return response()->json(['message' => 'Configuración guardada correctamente.']);
     }
 
-    
     /**
      * NUEVO: Registra una sesión de Pomodoro completada.
      */
@@ -87,9 +84,9 @@ class PomodoroController extends Controller
             foreach ($activeTasks as $task) {
                 // Lógica para encontrar el TimeLog abierto y registrar el tiempo.
                 $timeLog = TimeLog::where('task_id', $task->id)
-                                  ->whereNull('end_time')
-                                  ->latest('start_time')
-                                  ->first();
+                    ->whereNull('end_time')
+                    ->latest('start_time')
+                    ->first();
 
                 if ($timeLog) {
                     $startTime = Carbon::parse($timeLog->start_time);
@@ -114,21 +111,23 @@ class PomodoroController extends Controller
                         $timeLog->delete();
                     }
                 }
-                
+
                 // Finalmente, actualizamos el estado de la tarea.
                 $task->update(['status' => 'Pendiente']);
             }
             DB::commit();
+
             return response()->json(['message' => 'Tareas activas pausadas y tiempo registrado.']);
 
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error('Error en pauseActiveTasks de Pomodoro: ' . $e->getMessage());
+            Log::error('Error en pauseActiveTasks de Pomodoro: '.$e->getMessage());
+
             return response()->json(['message' => 'Error al procesar las tareas.'], 500);
         }
     }
 
-     /**
+    /**
      * Update user's tasks status to 'En proceso'.
      * Esta es la lógica que se ejecutará cuando el usuario decida continuar.
      */
@@ -136,17 +135,18 @@ class PomodoroController extends Controller
     {
         // Se asume que solo se reanuda la tarea pendiente más reciente
         $taskToResume = $request->user()->assignedTasks()
-                ->where('status', 'Pendiente')
-                ->latest('updated_at')
-                ->first();
-        
-        if($taskToResume){
+            ->where('status', 'Pendiente')
+            ->latest('updated_at')
+            ->first();
+
+        if ($taskToResume) {
             TimeLog::create([
                 'task_id' => $taskToResume->id,
                 'user_id' => Auth::id(),
                 'start_time' => Carbon::now(),
             ]);
             $taskToResume->update(['status' => 'En proceso']);
+
             return response()->json(['message' => 'Tarea reanudada.']);
         }
 

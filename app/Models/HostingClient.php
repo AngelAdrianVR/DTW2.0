@@ -31,6 +31,17 @@ class HostingClient extends Model
     ];
 
     /**
+     * Atributos que no se serializan: `support_password` es la columna vieja
+     * (anterior a `support_credentials`). Nadie la lee ya, pero sigue en la
+     * base y no tiene por qué viajar en el JSON de Inertia.
+     *
+     * @var array<int, string>
+     */
+    protected $hidden = [
+        'support_password',
+    ];
+
+    /**
      * The attributes that should be cast.
      *
      * @var array<string, string>
@@ -39,7 +50,10 @@ class HostingClient extends Model
         'start_date' => 'date',
         'next_payment_date' => 'date',
         'hosted_urls' => 'array',
-        'support_credentials' => 'array', // Convertimos el JSON a arreglo automáticamente
+        // Credenciales de soporte cifradas con APP_KEY (F2-2). Al escribir se
+        // cifra el JSON completo y al leer se descifra y se devuelve el arreglo.
+        'support_password' => 'encrypted',
+        'support_credentials' => 'encrypted:array',
     ];
 
     /**

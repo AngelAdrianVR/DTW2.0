@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Models\tpspProduct;
 use Illuminate\Database\Eloquent\Model;
 
 class tpspInventoryMovement extends Model
@@ -44,5 +43,13 @@ class tpspInventoryMovement extends Model
     public function reference()
     {
         return $this->morphTo();
+    }
+
+    /**
+     * Abonos registrados sobre esta entrega (solo aplica a movimientos tipo Venta).
+     */
+    public function payments()
+    {
+        return $this->hasMany(tpspDeliveryPayment::class, 'tpsp_inventory_movement_id');
     }
 }

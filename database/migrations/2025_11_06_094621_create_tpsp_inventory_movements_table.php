@@ -16,16 +16,16 @@ return new class extends Migration
 
             // Clave foránea apuntando a la tabla con prefijo 'tpsp_products'
             $table->foreignId('product_id')->constrained('tpsp_products');
-            
+
             $table->integer('quantity'); // Positivo para entradas, Negativo para salidas
 
             // Campo 'type' como ENUM en español (usando _ para seguridad)
             $table->enum('type', [
-                'Entrada de material', 
-                'Consumo_Produccion', 
-                'Entrada_Produccion', 
-                'Venta', 
-                'Ajuste'
+                'Entrada de material',
+                'Consumo_Produccion',
+                'Entrada_Produccion',
+                'Venta',
+                'Ajuste',
             ])->comment('Tipo de movimiento de inventario');
 
             // --- CAMPOS NUEVOS ---

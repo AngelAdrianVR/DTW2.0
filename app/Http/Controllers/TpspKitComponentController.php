@@ -15,7 +15,7 @@ class TpspKitComponentController extends Controller
     public function index(tpspProduct $product)
     {
         // Asegurarse de que el producto es un kit
-        if (!$product->is_kit) {
+        if (! $product->is_kit) {
             return response()->json(['message' => 'Este producto no es un kit'], 400);
         }
 
@@ -35,7 +35,7 @@ class TpspKitComponentController extends Controller
         ]);
 
         // Asegurarse de que el producto es un kit
-        if (!$product->is_kit) {
+        if (! $product->is_kit) {
             return response()->json(['message' => 'Este producto no es un kit'], 400);
         }
 
@@ -75,6 +75,7 @@ class TpspKitComponentController extends Controller
     public function destroy(TpspKitComponent $component)
     {
         $component->delete();
+
         return response()->noContent();
     }
 }

@@ -2,9 +2,9 @@
 
 namespace App\Console\Commands;
 
-use Illuminate\Console\Command;
 use App\Models\WebContent;
 use Carbon\Carbon;
+use Illuminate\Console\Command;
 
 class UnpublishExpiredContent extends Command
 {
@@ -31,8 +31,8 @@ class UnpublishExpiredContent extends Command
 
         // Busca contenido que esté publicado, tenga fecha de finalización y esta ya haya pasado.
         $query = WebContent::where('is_published', true)
-                           ->whereNotNull('end_date')
-                           ->where('end_date', '<', Carbon::now());
+            ->whereNotNull('end_date')
+            ->where('end_date', '<', Carbon::now());
 
         $count = $query->count();
 

@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model; // <-- Asegúrate de que esta línea exi
 class MigrarDatos extends Command
 {
     protected $signature = 'app:migrar-datos';
+
     protected $description = 'Migra los datos del ERP viejo al nuevo';
 
     public function handle()
@@ -23,7 +24,7 @@ class MigrarDatos extends Command
                 \App\Models\User::updateOrCreate(
                     ['id' => $viejo->id],
                     [
-                        'name' => $viejo->name, 
+                        'name' => $viejo->name,
                         'email' => $viejo->email,
                         'password' => $viejo->password,
                     ]
@@ -32,19 +33,18 @@ class MigrarDatos extends Command
         });
         $this->info('¡Migración de usuarios terminada con éxito!');
 
-
         // --- 2. MIGRACIÓN DE CLIENTES ---
         $this->info('Iniciando la migración de clientes...');
 
         \DB::connection('mysql_legacy')->table('clients')->orderBy('id')->chunk(200, function ($clientesViejos) {
             foreach ($clientesViejos as $viejo) {
                 \App\Models\Client::updateOrCreate(
-                    ['id' => $viejo->id], 
+                    ['id' => $viejo->id],
                     [
                         'name' => $viejo->name,
-                        'tax_id' => $viejo->tax_id, 
+                        'tax_id' => $viejo->tax_id,
                         'address' => $viejo->address,
-                        'status' => $viejo->status, 
+                        'status' => $viejo->status,
                         'source' => $viejo->source,
                         'created_at' => $viejo->created_at,
                         'updated_at' => $viejo->updated_at,
@@ -54,23 +54,22 @@ class MigrarDatos extends Command
         });
         $this->info('¡Migración de clientes terminada con éxito!');
 
-
         // --- 3. MIGRACIÓN DE CONTACTOS ---
         $this->info('Iniciando la migración de contactos...');
 
         \DB::connection('mysql_legacy')->table('contacts')->orderBy('id')->chunk(200, function ($contactosViejos) {
             foreach ($contactosViejos as $viejo) {
                 \App\Models\Contact::updateOrCreate(
-                    ['id' => $viejo->id], 
+                    ['id' => $viejo->id],
                     [
                         'contactable_type' => $viejo->contactable_type,
-                        'contactable_id'   => $viejo->contactable_id,
-                        'name'             => $viejo->name,
-                        'email'            => $viejo->email,
-                        'phone'            => $viejo->phone,
-                        'position'         => $viejo->position,
-                        'created_at'       => $viejo->created_at,
-                        'updated_at'       => $viejo->updated_at,
+                        'contactable_id' => $viejo->contactable_id,
+                        'name' => $viejo->name,
+                        'email' => $viejo->email,
+                        'phone' => $viejo->phone,
+                        'position' => $viejo->position,
+                        'created_at' => $viejo->created_at,
+                        'updated_at' => $viejo->updated_at,
                     ]
                 );
             }
@@ -82,9 +81,9 @@ class MigrarDatos extends Command
 
         \DB::connection('mysql_legacy')->table('quotes')->orderBy('id')->chunk(200, function ($cotizacionesViejas) {
             foreach ($cotizacionesViejas as $viejo) {
-                
+
                 \App\Models\Quote::updateOrCreate(
-                    ['id' => $viejo->id], 
+                    ['id' => $viejo->id],
                     (array) $viejo // Pasamos toda la información de golpe
                 );
             }
@@ -105,11 +104,11 @@ class MigrarDatos extends Command
 
         \DB::connection('mysql_legacy')->table('projects')->orderBy('id')->chunk(200, function ($proyectosViejos) {
             foreach ($proyectosViejos as $viejo) {
-                
+
                 // TRUCO NINJA: (array) $viejo pasa todas las columnas automáticamente
                 // sin tener que escribirlas una por una.
                 \App\Models\Project::updateOrCreate(
-                    ['id' => $viejo->id], 
+                    ['id' => $viejo->id],
                     (array) $viejo
                 );
             }
@@ -176,14 +175,14 @@ class MigrarDatos extends Command
         $this->info('Iniciando la migración de movimientos de inventario...');
         \DB::connection('mysql_legacy')->table('tpsp_inventory_movements')->orderBy('id')->chunk(200, function ($movimientos) {
             foreach ($movimientos as $viejo) {
-                $datos = (array) $viejo; 
+                $datos = (array) $viejo;
 
                 // 1. Limpieza de las referencias (lo que ya habíamos arreglado)
                 if ($datos['reference_id'] === null) {
                     $datos['reference_id'] = 0;
                 }
                 if ($datos['reference_type'] === null) {
-                    $datos['reference_type'] = 'Manual'; 
+                    $datos['reference_type'] = 'Manual';
                 }
 
                 // 2. TRADUCCIÓN DE TIPOS DE INVENTARIO
@@ -200,7 +199,7 @@ class MigrarDatos extends Command
                         // Si la palabra ya coincide con tu nueva lista, no le hacemos nada (pasa directo)
                         break;
                     default:
-                        // Si viene cualquier OTRA palabra vieja que no reconozcamos, 
+                        // Si viene cualquier OTRA palabra vieja que no reconozcamos,
                         // la guardamos como 'Ajuste' para que no truene el sistema.
                         $datos['type'] = 'Ajuste';
                         break;
@@ -260,7 +259,7 @@ class MigrarDatos extends Command
         $this->info('Iniciando la migración de registros multimedia...');
         \DB::connection('mysql_legacy')->table('media')->orderBy('id')->chunk(200, function ($media) {
             foreach ($media as $viejo) {
-                // Aquí usamos DB::table en lugar de un Modelo porque la tabla 'media' 
+                // Aquí usamos DB::table en lugar de un Modelo porque la tabla 'media'
                 // suele pertenecer a paquetes internos (como Spatie) y así evitamos errores.
                 \DB::table('media')->updateOrInsert(['id' => $viejo->id], (array) $viejo);
             }
@@ -269,6 +268,6 @@ class MigrarDatos extends Command
 
         // VOLVEMOS A ENCENDER LA PROTECCIÓN POR BUENA PRÁCTICA
         Model::reguard();
-        
+
     }
 }

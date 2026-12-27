@@ -3,7 +3,6 @@
 namespace App\Observers;
 
 use App\Models\Task;
-use App\Models\Project;
 
 class TaskObserver
 {
@@ -41,7 +40,7 @@ class TaskObserver
     {
         $project = $task->project;
 
-        if (!$project) {
+        if (! $project) {
             return;
         }
 

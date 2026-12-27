@@ -17,9 +17,9 @@ class LandingController extends Controller
 
         // Procesar los logos de clientes para obtener una lista plana
         $clientGroups = WebContent::where('type', 'client_logos')
-                             ->where('is_published', true)
-                             ->orderBy('sort_order')
-                             ->get();
+            ->where('is_published', true)
+            ->orderBy('sort_order')
+            ->get();
 
         $clientLogos = $clientGroups->flatMap(function ($group) {
             return $group->media->map(function ($media) {
@@ -32,9 +32,9 @@ class LandingController extends Controller
         });
 
         $advertising = WebContent::where('type', 'advertising')
-                             ->where('is_published', true)
-                             ->orderBy('sort_order')
-                             ->get();
+            ->where('is_published', true)
+            ->orderBy('sort_order')
+            ->get();
 
         return Inertia::render('LandingPage/Index', [
             'portfolio' => $portfolio,
@@ -131,13 +131,12 @@ class LandingController extends Controller
     /**
      * Muestra la página de detalles para un proyecto específico.
      *
-     * @param  \App\Models\WebContent  $project
      * @return \Inertia\Response
      */
     public function showProject(WebContent $project)
     {
         // Asegurarse de que el proyecto es del tipo correcto y está publicado
-        if ($project->type !== 'portfolio' || !$project->is_published) {
+        if ($project->type !== 'portfolio' || ! $project->is_published) {
             abort(404);
         }
 

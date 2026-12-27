@@ -230,12 +230,10 @@ class Event extends Model implements HasMedia
                 ->when($ignoreId, fn (Builder $query) => $query->whereKeyNot($ignoreId))
                 ->exists()
         ) {
-            $slug = $base . '-' . $suffix;
+            $slug = $base.'-'.$suffix;
             $suffix++;
         }
 
         return $slug;
     }
 }
-
-
