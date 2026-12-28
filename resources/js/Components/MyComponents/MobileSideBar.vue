@@ -2,8 +2,6 @@
 import { ref, onMounted, computed, watch } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
 import ApplicationMark from '@/Components/ApplicationMark.vue';
-// Importa el composable
-import { usePomodoro } from '@/Composables/usePomodoro';
 
 const props = defineProps({
     navigation: Array,
@@ -11,9 +9,6 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['update:isOpen']);
-
-// Usa el composable para controlar el modal
-const { toggleModal } = usePomodoro();
 
 // --- STATE MANAGEMENT ---
 
@@ -207,15 +202,7 @@ onMounted(() => {
                 </div>
             </template>
             
-            <!-- Pomodoro Button -->
-             <div class="px-4 mt-4">
-                <button @click="toggleModal(true)" class="flex items-center p-2 rounded-lg transition-colors duration-200 w-full hover:bg-gray-100 dark:hover:bg-zinc-800">
-                    <div class="size-6 text-gray-500 dark:text-zinc-400">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                    </div>
-                    <span class="ml-4 font-medium">Pomodoro</span>
-                </button>
-            </div>
+            <!-- El botón de Pomodoro se movió al navbar (AppLayout), a la derecha de las notificaciones -->
         </nav>
 
         <!-- Footer Actions -->

@@ -2,13 +2,10 @@
 import { ref, onMounted, computed, watch } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
 import ApplicationMark from '@/Components/ApplicationMark.vue';
-import { usePomodoro } from '@/Composables/usePomodoro';
 
 defineProps({
     navigation: Array,
 });
-
-const { toggleModal } = usePomodoro();
 
 // --- STATE MANAGEMENT ---
 const isExpanded = ref(JSON.parse(localStorage.getItem('sidebarExpanded')) ?? true);

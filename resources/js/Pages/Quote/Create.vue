@@ -32,7 +32,9 @@ const form = useForm({
     show_bank_info: false,
     bank_account_id: props.bankAccounts[0]?.id ?? null,
     show_tax_breakdown: false,
-    show_item_quantities: true,
+    // Las cotizaciones nuevas nacen con un solo precio por servicio: el
+    // interruptor «Cantidad y P. unitario» se enciende a mano si se requiere.
+    show_item_quantities: false,
     needs_invoice: false,
     pricing_mode: 'global',
     items: [newQuoteItemRow()],
