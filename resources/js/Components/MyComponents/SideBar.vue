@@ -2,13 +2,10 @@
 import { ref, onMounted, computed, watch } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
 import ApplicationMark from '@/Components/ApplicationMark.vue';
-import { usePomodoro } from '@/Composables/usePomodoro';
 
 defineProps({
     navigation: Array,
 });
-
-const { toggleModal } = usePomodoro();
 
 // --- STATE MANAGEMENT ---
 const isExpanded = ref(JSON.parse(localStorage.getItem('sidebarExpanded')) ?? true);
@@ -269,14 +266,7 @@ onMounted(() => {
                 </div>
             </template>
             
-             <div class="px-4 mt-4">
-                <button @click="toggleModal(true)" class="flex items-center p-2 rounded-lg transition-colors duration-200 w-full hover:bg-gray-100 dark:hover:bg-zinc-800 text-gray-600 dark:text-zinc-400">
-                    <div class="size-6 text-gray-600 dark:text-zinc-400" :class="{'mx-auto': !isExpanded }">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                    </div>
-                    <span v-if="isExpanded" class="ml-4 font-medium">Pomodoro</span>
-                </button>
-            </div>
+            <!-- El botón de Pomodoro se movió al navbar (AppLayout), a la derecha de las notificaciones -->
         </nav>
 
         <!-- Footer Actions -->

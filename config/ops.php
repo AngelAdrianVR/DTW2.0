@@ -39,7 +39,9 @@ return [
     | Ventanas de los correos diarios. Los dos avisos se mandan al mismo buzón
     | (`email` arriba) y también se pueden ajustar por comando con `--days`.
     | El contador de hostings del dashboard usa la misma ventana, para que el
-    | panel y el correo no digan cosas distintas.
+    | panel y el correo no digan cosas distintas. Las renovaciones de hosting
+    | además dejan aviso en la campana del panel (una sola vez por hosting y
+    | por vencimiento, no cada mañana).
     |
     */
 

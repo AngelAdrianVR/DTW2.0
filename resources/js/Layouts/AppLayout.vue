@@ -14,7 +14,7 @@ const props = defineProps({
     title: String,
 });
 
-const { state, displayTime } = usePomodoro();
+const { state, displayTime, toggleModal } = usePomodoro();
 
 const isMobileMenuOpen = ref(false);
 
@@ -28,6 +28,48 @@ const pageTitle = computed(() => {
         return `${displayTime.value} - ${state.isWorkSession ? 'Enfoque' : 'Descanso'}`;
     }
     return props.title;
+});
+
+/**
+ * Apariencia del botón del Pomodoro en el navbar.
+ *
+ * Apagado es un círculo del tamaño de la campana (solo el icono). Al iniciar
+ * se estira a pastilla y se enciende con un degradado rojizo-naranja de tono
+ * profundo (nada de neón), con un brillo interior tenue y una sombra cálida:
+ * el look "tecnológico" pero discreto. En pausa el degradado se vuelve gris
+ * oscuro para que se note que está detenido. Todo el color vive aquí para que
+ * las clases de Tailwind no se pisen entre sí.
+ */
+const pomodoroPill = computed(() => {
+    if (!state.isRunning) {
+        return {
+            label: '',
+            dot: 'bg-white',
+            classes: 'w-10 border-gray-200/80 bg-white text-gray-500 shadow-sm hover:border-[#6c5b7b]/40 hover:text-[#6c5b7b] dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:border-purple-400/40 dark:hover:text-purple-300',
+        };
+    }
+
+    if (state.isPaused) {
+        return {
+            label: 'En pausa',
+            dot: 'bg-amber-400',
+            classes: 'w-[6.25rem] border-transparent bg-gradient-to-r from-zinc-700 via-zinc-800 to-zinc-900 text-white/90 shadow-md shadow-zinc-900/20 ring-1 ring-inset ring-white/10 sm:w-[10.9rem]',
+        };
+    }
+
+    if (state.isWorkSession) {
+        return {
+            label: 'Enfoque',
+            dot: 'bg-white',
+            classes: 'w-[6.25rem] border-transparent bg-gradient-to-r from-rose-700 via-red-600 to-orange-500 text-white shadow-[0_8px_22px_-8px_rgba(225,29,72,0.85)] ring-1 ring-inset ring-white/15 sm:w-[10.9rem]',
+        };
+    }
+
+    return {
+        label: 'Descanso',
+        dot: 'bg-white',
+        classes: 'w-[6.25rem] border-transparent bg-gradient-to-r from-orange-700 via-orange-600 to-amber-500 text-white shadow-[0_8px_22px_-8px_rgba(234,88,12,0.8)] ring-1 ring-inset ring-white/15 sm:w-[10.9rem]',
+    };
 });
 
 const navigationMenu = computed(() => [
@@ -181,28 +223,52 @@ const switchToTeam = (team) => {
                                         {{ title }}
                                     </h1>
                                 </div>
-                                
-                               <transition
-                                    enter-active-class="transition ease-out duration-200"
-                                    enter-from-class="opacity-0 scale-95"
-                                    enter-to-class="opacity-100 scale-100"
-                                    leave-active-class="transition ease-in duration-150"
-                                    leave-from-class="opacity-100 scale-100"
-                                    leave-to-class="opacity-0 scale-95"
-                                >
-                                    <div v-if="state.isRunning" class="flex items-center gap-x-2 px-3 py-1 rounded-full text-sm font-medium text-white shadow-sm"
-                                        :class="state.isWorkSession ? 'bg-emerald-500/90' : 'bg-sky-500/90'">
-                                        <svg v-if="state.isWorkSession" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M21 7.5l-9-5.25L3 7.5m18 0l-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9" /></svg>
-                                        <svg v-else class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75l3 3m0 0l3-3m-3 3v-7.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                                        <span class="font-mono tracking-wider">{{ displayTime }}</span>
-                                    </div>
-                               </transition>
                             </div>
 
-                            <!-- Lado Derecho: Notificaciones + Switch de Modo Oscuro -->
+                            <!-- Lado Derecho: Notificaciones + Pomodoro + Switch de Modo Oscuro -->
                             <!-- El gap-3 se mantiene, pero al estar pegado a la derecha por 'justify-between' y el 'pr-2' del nav, queda alineado -->
                             <div class="flex items-center gap-3">
                                 <NotificationBell />
+
+                                <!-- Pomodoro: círculo con el icono cuando está apagado; pastilla con el tiempo cuando corre -->
+                                <button
+                                    type="button"
+                                    class="group relative flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-full border transition-all duration-300 hover:brightness-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6c5b7b]/40 dark:focus-visible:ring-purple-400/40"
+                                    :class="pomodoroPill.classes"
+                                    :aria-label="state.isRunning ? `Pomodoro: ${pomodoroPill.label.toLowerCase()}, quedan ${displayTime}` : 'Abrir el temporizador Pomodoro'"
+                                    v-tooltip.bottom="state.isRunning ? 'Abrir el temporizador Pomodoro' : 'Pomodoro'"
+                                    @click="toggleModal(true)"
+                                >
+                                    <!-- Luz "en vivo" mientras hay sesión -->
+                                    <span v-if="state.isRunning" class="relative flex h-2 w-2 shrink-0">
+                                        <span class="absolute inline-flex h-full w-full rounded-full opacity-70" :class="[pomodoroPill.dot, state.isPaused ? '' : 'animate-ping']"></span>
+                                        <span class="relative inline-flex h-2 w-2 rounded-full" :class="pomodoroPill.dot"></span>
+                                    </span>
+
+                                    <svg
+                                        class="h-[18px] w-[18px] shrink-0"
+                                        :class="state.isRunning && !state.isPaused ? 'animate-pulse' : ''"
+                                        xmlns="http://www.w3.org/2000/svg"
+                                        fill="none"
+                                        viewBox="0 0 24 24"
+                                        stroke-width="1.7"
+                                        stroke="currentColor"
+                                    >
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                    </svg>
+
+                                    <!-- El tiempo y la etiqueta solo aparecen cuando hay sesión -->
+                                    <template v-if="state.isRunning">
+                                        <span class="font-mono text-[0.82rem] font-bold leading-none tracking-wider tabular-nums">
+                                            {{ displayTime }}
+                                        </span>
+
+                                        <span class="hidden text-[0.6rem] font-semibold uppercase leading-none tracking-[0.14em] opacity-85 sm:inline">
+                                            {{ pomodoroPill.label }}
+                                        </span>
+                                    </template>
+                                </button>
+
                                 <DarkModeSwitch v-model="isDarkMode" />
                             </div>
                         </div>

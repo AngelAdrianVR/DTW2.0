@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Client;
 use App\Models\HostingClient;
 use App\Models\User;
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -191,5 +192,87 @@ class HostingCredentialEncryptionTest extends TestCase
         $this->assertCount(1, $credenciales);
         $this->assertSame(0, array_key_first($credenciales));
         $this->assertSame('soporte@dtw.com.mx', $credenciales[0]['user']);
+    }
+
+    /**
+     * El 500 de producción: la ficha manda el modelo completo a Inertia y, si
+     * el renglón quedó en texto plano (migración de F2-2 sin correr, respaldo
+     * restaurado), el cast `encrypted:array` lanzaba "The payload is invalid.".
+     * Ahora la pantalla abre y la reparación es del comando.
+     */
+    public function test_la_ficha_abre_aunque_quedaran_credenciales_en_claro(): void
+    {
+        $json = json_encode([['user' => 'admin', 'password' => 'Legacy-123', 'notes' => '']]);
+        $id = $this->filaEnClaro($this->cliente(), $json, 'Legacy-Soporte');
+
+        $this->actingAs(User::factory()->create())
+            ->get('/hosting-clients/'.$id)
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('HostingClient/Show')
+                ->where('hostingClient.support_credentials.0.user', 'admin')
+                ->where('hostingClient.support_credentials.0.password', 'Legacy-123')
+                ->missing('hostingClient.support_password'));
+
+        // Leer no repara nada: el texto plano sigue en la base hasta que se
+        // corre el comando.
+        $this->assertSame($json, DB::table('hosting_clients')->find($id)->support_credentials);
+    }
+
+    public function test_la_ficha_abre_cuando_el_valor_quedo_como_cadena_vacia(): void
+    {
+        $id = $this->filaEnClaro($this->cliente(), '');
+
+        $this->actingAs(User::factory()->create())
+            ->get('/hosting-clients/'.$id)
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('HostingClient/Show')
+                ->where('hostingClient.support_credentials', null));
+    }
+
+    public function test_cambiar_el_estado_de_un_renglon_en_claro_no_falla(): void
+    {
+        $json = json_encode([['user' => 'admin', 'password' => 'Legacy-123', 'notes' => '']]);
+        $id = $this->filaEnClaro($this->cliente(), $json);
+
+        $this->actingAs(User::factory()->create())
+            ->patch('/hosting-clients/'.$id.'/status', ['status' => 'Suspendido'])
+            ->assertSessionHas('success');
+
+        $this->assertSame('Suspendido', HostingClient::findOrFail($id)->status);
+    }
+
+    public function test_el_comando_limpia_los_campos_que_quedaron_con_cadena_vacia(): void
+    {
+        $id = $this->filaEnClaro($this->cliente(), '');
+
+        $this->artisan('hosting:encrypt-credentials')
+            ->expectsOutputToContain('Se limpiaron 1 campo')
+            ->assertExitCode(0);
+
+        $this->assertNull(DB::table('hosting_clients')->find($id)->support_credentials);
+        $this->assertNull(HostingClient::findOrFail($id)->support_credentials);
+    }
+
+    /**
+     * Un sobre cifrado con otra APP_KEY no se puede descifrar aquí: volver a
+     * cifrarlo dejaría el dato doblemente cifrado y la contraseña original
+     * quedaría fuera de alcance. Se avisa y se deja intacto.
+     */
+    public function test_el_comando_no_toca_lo_cifrado_con_otra_llave_y_lo_avisa(): void
+    {
+        $ajena = new Encrypter(random_bytes(32), 'AES-256-CBC');
+        $payload = $ajena->encryptString(json_encode([
+            ['user' => 'admin', 'password' => 'Otra-123', 'notes' => ''],
+        ]));
+        $id = $this->filaEnClaro($this->cliente(), $payload);
+
+        $this->artisan('hosting:encrypt-credentials')
+            ->expectsOutputToContain('no se descifran con la APP_KEY actual')
+            ->expectsOutputToContain('hosting_clients#'.$id.'.support_credentials')
+            ->assertExitCode(0);
+
+        $this->assertSame($payload, DB::table('hosting_clients')->find($id)->support_credentials);
     }
 }

@@ -117,6 +117,10 @@ class NotificationController extends Controller
             'message' => $data['message'] ?? '',
             'quote_id' => $data['quote_id'] ?? null,
             'quote_code' => $data['quote_code'] ?? null,
+            // Los avisos de renovación de hosting (F2-3) no son de una
+            // cotización: traen su propio hosting y proveedor.
+            'hosting_id' => $data['hosting_id'] ?? null,
+            'provider' => $data['provider'] ?? null,
             'client' => $data['client'] ?? null,
             'amount' => $data['amount'] ?? null,
             'url' => $data['url'] ?? null,

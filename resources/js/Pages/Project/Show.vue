@@ -14,6 +14,7 @@ import Toast from 'primevue/toast';
 import { useToast } from 'primevue/usetoast';
 import TaskFormDialog from '@/Components/MyComponents/TaskFormDialog.vue';
 import { formatCurrency, quoteFolio } from '@/utils/quoteMoney';
+import { useActiveTask } from '@/Composables/useActiveTask';
 
 const page = usePage();
 
@@ -21,6 +22,13 @@ const toast = useToast();
 
 const project = computed(() => page.props.project);
 const allUsers = computed(() => page.props.users || []);
+
+// El dock flotante del asistente (AppLayout) se alimenta de `tasks.active` y
+// sólo se refresca al montar, al volver a la pestaña y cada 45 s. Esta vista
+// conserva el estado entre visitas de Inertia (`preserveState`), así que hay
+// que avisarle a mano cuando desde aquí cambia el estado, se edita o se borra
+// una tarea: si no, el botón global queda desfasado hasta recargar.
+const { refresh: refreshActiveTask } = useActiveTask();
 
 // --- Tiempo invertido (métricas del encabezado) ---
 const investedMinutes = computed(() =>
@@ -434,6 +442,10 @@ const submitUpdateTask = () => {
                     fillEditTaskForm(freshTask);
                 }
                 editTaskForm.clearErrors();
+                // Título, fechas, prioridad y checklist también se muestran en
+                // el asistente: se refresca para que el dock/drawer no queden
+                // con datos viejos.
+                refreshActiveTask();
                 toast.add({ severity: 'success', summary: 'Guardado', detail: 'Tarea y actividades actualizadas', life: 3000 });
             },
         });
@@ -459,6 +471,8 @@ const confirmDeleteTask = () => {
             isDeleteTaskConfirmVisible.value = false;
             isEditTaskModalVisible.value = false;
             selectedTask.value = null;
+            // Si la tarea borrada estaba «En proceso», debe salir del dock.
+            refreshActiveTask();
             toast.add({ severity: 'success', summary: 'Éxito', detail: 'Tarea eliminada exitosamente', life: 3000 });
         },
         onFinish: () => {
@@ -504,6 +518,10 @@ const onDrop = (newStatus) => {
     }, {
         preserveScroll: true,
         preserveState: true,
+        // El patch de Inertia no remonta el layout: se refresca el asistente
+        // global para que el dock muestre la tarea «En proceso» (o la quite)
+        // sin recargar la página.
+        onSuccess: () => refreshActiveTask(),
         onError: (errors) => {
             if (taskToMove) {
                 taskToMove.status = originalStatus;
