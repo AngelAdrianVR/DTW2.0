@@ -14,6 +14,9 @@ class SiteSetting extends Model
     /** Ajuste que guarda la portada de carga inicial del sitio. */
     public const SPLASH_THEME_KEY = 'splash_theme';
 
+    /** Ajuste que muestra la firma digital opcional al aceptar una cotización. */
+    public const QUOTE_SIGNATURE_KEY = 'quote_signature_enabled';
+
     /** Temas disponibles para la pantalla de carga inicial. */
     public const SPLASH_THEMES = [
         'day-of-the-dead',
@@ -39,7 +42,7 @@ class SiteSetting extends Model
         try {
             return static::query()->where('key', $key)->value('value') ?? $default;
         } catch (QueryException $e) {
-            Log::warning('No se pudo leer el ajuste "' . $key . '": ' . $e->getMessage());
+            Log::warning('No se pudo leer el ajuste "'.$key.'": '.$e->getMessage());
 
             return $default;
         }
@@ -61,5 +64,14 @@ class SiteSetting extends Model
         $theme = static::get(self::SPLASH_THEME_KEY, 'day-of-the-dead');
 
         return in_array($theme, self::SPLASH_THEMES, true) ? $theme : 'day-of-the-dead';
+    }
+
+    /**
+     * ¿Se muestra el espacio de firma digital en el modal de aceptación?
+     * Activado por defecto; la firma sigue siendo opcional para el cliente.
+     */
+    public static function quoteSignatureEnabled(): bool
+    {
+        return filter_var(static::get(self::QUOTE_SIGNATURE_KEY, '1'), FILTER_VALIDATE_BOOLEAN);
     }
 }

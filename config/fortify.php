@@ -144,7 +144,10 @@ return [
     */
 
     'features' => [
-        Features::registration(),
+        // El registro público está cerrado: las cuentas se crean desde
+        // Usuarios (solo administradores). Si alguna vez se reabre, exige
+        // verificación de correo para no dejar cuentas huérfanas.
+        // Features::registration(),
         Features::resetPasswords(),
         // Features::emailVerification(),
         Features::updateProfileInformation(),

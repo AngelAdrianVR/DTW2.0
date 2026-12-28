@@ -2,10 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\tpspProductionOrder; 
-use App\Models\tpspProduct;
+use App\Models\tpspDeliveryPayment;
 use App\Models\tpspInventoryMovement;
 use App\Models\tpspKitComponent;
+use App\Models\tpspProduct;
+use App\Models\tpspProductionOrder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -28,7 +29,7 @@ class TpspProductionOrderController extends Controller
             }], 'amount_paid')
             ->orderBy('created_at', 'desc')
             ->get();
-            
+
         return $orders;
     }
 
@@ -46,7 +47,7 @@ class TpspProductionOrderController extends Controller
         ]);
 
         $nextId = (TpspProductionOrder::max('id') ?? 0) + 1;
-        $validatedData['order_number'] = 'TPSP-' . str_pad($nextId, 4, '0', STR_PAD_LEFT);
+        $validatedData['order_number'] = 'TPSP-'.str_pad($nextId, 4, '0', STR_PAD_LEFT);
         $validatedData['status'] = 'Pendiente';
 
         $warnings = [];
@@ -65,7 +66,9 @@ class TpspProductionOrderController extends Controller
 
                 foreach ($components as $component) {
                     $componentProduct = $component->componentProduct;
-                    if (!$componentProduct) continue;
+                    if (! $componentProduct) {
+                        continue;
+                    }
 
                     $requiredQty = $component->quantity_required * $quantityRequested;
 
@@ -90,7 +93,8 @@ class TpspProductionOrderController extends Controller
                 DB::commit();
             } catch (\Exception $e) {
                 DB::rollBack();
-                return response()->json(['message' => 'Error al crear la orden: ' . $e->getMessage()], 500);
+
+                return response()->json(['message' => 'Error al crear la orden: '.$e->getMessage()], 500);
             }
         } else {
             $order = TpspProductionOrder::create($validatedData);
@@ -99,7 +103,7 @@ class TpspProductionOrderController extends Controller
         $order->load('product');
 
         $response = $order->toArray();
-        if (!empty($warnings)) {
+        if (! empty($warnings)) {
             $response['warnings'] = $warnings;
         }
 
@@ -114,20 +118,49 @@ class TpspProductionOrderController extends Controller
     {
         $order = TpspProductionOrder::findOrFail($id);
         $oldQuantity = $order->quantity_requested;
+        $oldProduced = (int) $order->quantity_produced;
+        $delivered = (int) ($order->quantity_delivered ?? 0);
 
         $validatedData = $request->validate([
             'quantity_requested' => 'required|integer|min:1',
             'due_date' => 'nullable|date',
             'notes' => 'nullable|string',
+            // Corrección de la producción ya registrada. Es opcional, pero
+            // obligatoria cuando se quiere bajar la meta por debajo de lo producido.
+            'quantity_produced' => 'nullable|integer|min:0',
         ]);
 
-        $newQuantity = $validatedData['quantity_requested'];
+        $newQuantity = (int) $validatedData['quantity_requested'];
+        $newProduced = array_key_exists('quantity_produced', $validatedData) && $validatedData['quantity_produced'] !== null
+            ? (int) $validatedData['quantity_produced']
+            : $oldProduced;
         $delta = $newQuantity - $oldQuantity;
 
-        // No permitir reducir la cantidad por debajo de lo ya producido
-        if ($newQuantity < $order->quantity_produced) {
+        // No se puede pedir menos de lo que ya se entregó al cliente.
+        if ($newQuantity < $delivered) {
             return response()->json([
-                'message' => 'No puedes reducir la cantidad solicitada por debajo de lo ya producido (' . $order->quantity_produced . ' unidades).'
+                'message' => "Ya entregaste {$delivered} unidad(es): la cantidad solicitada no puede ser menor.",
+            ], 422);
+        }
+
+        // Si la orden ya tiene producción y la meta baja, hay que corregir también
+        // la producción registrada (así no hay que borrar la orden para arreglarla).
+        if ($newQuantity < $oldProduced && ! $request->has('quantity_produced')) {
+            return response()->json([
+                'message' => 'No puedes reducir la cantidad solicitada por debajo de lo ya producido ('.$oldProduced.' unidades).',
+                'requires_production_adjustment' => true,
+            ], 422);
+        }
+
+        if ($newProduced > $newQuantity) {
+            return response()->json([
+                'message' => "La producción registrada ({$newProduced}) no puede ser mayor que la cantidad solicitada ({$newQuantity}).",
+            ], 422);
+        }
+
+        if ($newProduced < $delivered) {
+            return response()->json([
+                'message' => "No puedes dejar la producción ({$newProduced}) por debajo de lo ya entregado ({$delivered}).",
             ], 422);
         }
 
@@ -147,7 +180,9 @@ class TpspProductionOrderController extends Controller
 
                     foreach ($components as $component) {
                         $componentProduct = $component->componentProduct;
-                        if (!$componentProduct) continue;
+                        if (! $componentProduct) {
+                            continue;
+                        }
 
                         $adjustQty = $component->quantity_required * abs($delta);
 
@@ -188,16 +223,19 @@ class TpspProductionOrderController extends Controller
                     DB::commit();
                 } catch (\Exception $e) {
                     DB::rollBack();
-                    return response()->json(['message' => 'Error al ajustar inventario: ' . $e->getMessage()], 500);
+
+                    return response()->json(['message' => 'Error al ajustar inventario: '.$e->getMessage()], 500);
                 }
             }
 
             // === SIEMPRE: Calcular proyección de inventario para lo que falta producir ===
-            $remainingToProduce = $newQuantity - $order->quantity_produced;
+            $remainingToProduce = $newQuantity - $newProduced;
 
             foreach ($components as $component) {
                 $componentProduct = $component->componentProduct;
-                if (!$componentProduct) continue;
+                if (! $componentProduct) {
+                    continue;
+                }
 
                 $neededTotal = $component->quantity_required * $remainingToProduce;
                 // Re-leer el stock fresco
@@ -213,18 +251,61 @@ class TpspProductionOrderController extends Controller
                             break;
                         }
                     }
-                    if (!$alreadyWarned) {
-                        $warnings[] = "⚠️ {$componentProduct->name}: stock actual ({$freshProduct?->stock}) insuficiente. Faltarían " . abs($futureStock) . " para completar las {$remainingToProduce} unidades restantes.";
+                    if (! $alreadyWarned) {
+                        $warnings[] = "⚠️ {$componentProduct->name}: stock actual ({$freshProduct?->stock}) insuficiente. Faltarían ".abs($futureStock)." para completar las {$remainingToProduce} unidades restantes.";
                     }
                 }
             }
         }
 
-        $order->update($validatedData);
+        // === Corrección de la producción ya registrada ===
+        // El kit terminado vive en el inventario: si se corrige a la baja se
+        // descuenta lo que "sobraba" y si se corrige al alza se suma.
+        $producedDelta = $newProduced - $oldProduced;
+
+        if ($producedDelta !== 0 && $kitProduct) {
+            $kitProduct->increment('stock', $producedDelta);
+
+            tpspInventoryMovement::create([
+                'product_id' => $kitProduct->id,
+                'quantity' => $producedDelta,
+                'type' => 'Ajuste',
+                'reference_type' => TpspProductionOrder::class,
+                'reference_id' => $order->id,
+                'notes' => "Corrección de producción registrada: {$kitProduct->name}. Orden: {$order->order_number} (".($producedDelta > 0 ? '+' : '')."{$producedDelta} unid.).",
+            ]);
+        }
+
+        $order->quantity_requested = $newQuantity;
+        $order->quantity_produced = $newProduced;
+
+        if (array_key_exists('due_date', $validatedData)) {
+            $order->due_date = $validatedData['due_date'];
+        }
+
+        if (array_key_exists('notes', $validatedData)) {
+            $order->notes = $validatedData['notes'];
+        }
+
+        // Recalcular el estado para no dejar la orden "Completado" con entregas
+        // pendientes (o al revés) después de mover las cantidades.
+        if ($order->status !== 'Cancelado') {
+            if ($delivered >= $newQuantity) {
+                $order->status = 'Completado';
+            } elseif ($order->status === 'Completado') {
+                $order->status = 'En Progreso';
+            } elseif ($newProduced > 0 && $order->status === 'Pendiente') {
+                $order->status = 'En Progreso';
+            } elseif ($newProduced === 0 && $delivered === 0 && $order->status === 'En Progreso') {
+                $order->status = 'Pendiente';
+            }
+        }
+
+        $order->save();
         $order->load('product');
 
         $response = $order->toArray();
-        if (!empty($warnings)) {
+        if (! empty($warnings)) {
             $response['warnings'] = $warnings;
         }
 
@@ -238,7 +319,7 @@ class TpspProductionOrderController extends Controller
     public function destroy($id)
     {
         $order = TpspProductionOrder::findOrFail($id);
-        
+
         if ($order->quantity_produced > 0 || $order->quantity_delivered > 0) {
             return response()->json(['message' => 'No se puede eliminar una orden que ya tiene producción o entregas registradas.'], 422);
         }
@@ -255,7 +336,9 @@ class TpspProductionOrderController extends Controller
 
                 foreach ($components as $component) {
                     $componentProduct = $component->componentProduct;
-                    if (!$componentProduct) continue;
+                    if (! $componentProduct) {
+                        continue;
+                    }
 
                     $returnQty = $component->quantity_required * $order->quantity_requested;
 
@@ -276,7 +359,8 @@ class TpspProductionOrderController extends Controller
             DB::commit();
         } catch (\Exception $e) {
             DB::rollBack();
-            return response()->json(['message' => 'Error al eliminar la orden: ' . $e->getMessage()], 500);
+
+            return response()->json(['message' => 'Error al eliminar la orden: '.$e->getMessage()], 500);
         }
 
         return response()->noContent();
@@ -288,13 +372,13 @@ class TpspProductionOrderController extends Controller
     public function deliveries($id)
     {
         $order = TpspProductionOrder::findOrFail($id);
-        
+
         $deliveries = tpspInventoryMovement::where('reference_type', TpspProductionOrder::class)
             ->where('reference_id', $order->id)
             ->where('type', 'Venta')
             ->orderBy('created_at', 'desc')
             ->get();
-            
+
         return response()->json($deliveries);
     }
 
@@ -310,7 +394,7 @@ class TpspProductionOrderController extends Controller
         ]);
 
         $movement = tpspInventoryMovement::findOrFail($deliveryId);
-        
+
         $movement->update([
             'amount_paid' => $validatedData['amount_paid'],
             'payment_date' => $validatedData['payment_date'],
@@ -325,17 +409,17 @@ class TpspProductionOrderController extends Controller
     public function updateStatus(Request $request, $id)
     {
         $order = TpspProductionOrder::findOrFail($id);
-        
+
         $validatedData = $request->validate([
             'status' => 'required|string|in:En Progreso,Cancelado',
         ]);
 
         if (in_array($order->status, ['Completado', 'Cancelado'])) {
-             return response()->json(['message' => 'Esta orden ya no puede cambiar de estado.'], 422);
+            return response()->json(['message' => 'Esta orden ya no puede cambiar de estado.'], 422);
         }
 
         $order->update(['status' => $validatedData['status']]);
-        
+
         return response()->json($order->load('product'));
     }
 
@@ -347,19 +431,19 @@ class TpspProductionOrderController extends Controller
     public function addProgress(Request $request, $id)
     {
         $order = TpspProductionOrder::findOrFail($id);
-        
+
         $validated = $request->validate([
-            'quantity' => 'required|integer|min:1'
+            'quantity' => 'required|integer|min:1',
         ]);
 
         $quantityToAdd = $validated['quantity'];
-        
+
         if (in_array($order->status, ['Completado', 'Cancelado'])) {
             throw ValidationException::withMessages(['quantity' => 'No se puede agregar progreso a una orden completada o cancelada.']);
         }
-        
+
         $newTotalProduced = $order->quantity_produced + $quantityToAdd;
-        
+
         if ($newTotalProduced > $order->quantity_requested) {
             throw ValidationException::withMessages(['quantity' => 'La cantidad producida no puede exceder la cantidad solicitada.']);
         }
@@ -373,7 +457,7 @@ class TpspProductionOrderController extends Controller
             // Aquí solo registramos la entrada de producción y subimos el stock del kit.
 
             $order->quantity_produced = $newTotalProduced;
-            
+
             if ($order->status == 'Pendiente') {
                 $order->status = 'En Progreso';
             }
@@ -381,11 +465,11 @@ class TpspProductionOrderController extends Controller
 
             tpspInventoryMovement::create([
                 'product_id' => $order->product_id,
-                'quantity' => $quantityToAdd, 
+                'quantity' => $quantityToAdd,
                 'type' => 'Entrada_Produccion',
                 'reference_type' => tpspProductionOrder::class,
                 'reference_id' => $order->id,
-                'notes' => 'Entrada por producción. Orden: ' . $order->order_number,
+                'notes' => 'Entrada por producción. Orden: '.$order->order_number,
             ]);
 
             if ($kitProduct) {
@@ -400,10 +484,11 @@ class TpspProductionOrderController extends Controller
 
         } catch (ValidationException $e) {
             DB::rollBack();
-            throw $e; 
+            throw $e;
         } catch (\Exception $e) {
             DB::rollBack();
-            return response()->json(['message' => 'Error al procesar el progreso: ' . $e->getMessage()], 500);
+
+            return response()->json(['message' => 'Error al procesar el progreso: '.$e->getMessage()], 500);
         }
     }
 
@@ -413,11 +498,11 @@ class TpspProductionOrderController extends Controller
     public function deliverOrder(Request $request, $id)
     {
         $order = TpspProductionOrder::findOrFail($id);
-        
+
         $validated = $request->validate([
             'quantity' => 'required|integer|min:1',
             'delivery_date' => 'required|date',
-            'unit_price' => 'required|numeric|min:0'
+            'unit_price' => 'required|numeric|min:0',
         ]);
 
         if (in_array($order->status, ['Completado', 'Cancelado'])) {
@@ -436,27 +521,27 @@ class TpspProductionOrderController extends Controller
 
             $totalPrice = $quantityToDeliver * $validated['unit_price'];
 
-            tpspInventoryMovement::create([
+            $movement = tpspInventoryMovement::create([
                 'product_id' => $order->product_id,
-                'quantity' => -$quantityToDeliver, 
+                'quantity' => -$quantityToDeliver,
                 'type' => 'Venta',
                 'unit_price' => $validated['unit_price'],
                 'total_price' => $totalPrice,
                 // Inicializamos como no pagado por defecto
-                'amount_paid' => 0, 
+                'amount_paid' => 0,
                 'reference_type' => tpspProductionOrder::class,
                 'reference_id' => $order->id,
-                'notes' => 'Entrega de ' . $quantityToDeliver . ' unidades. Orden: ' . $order->order_number,
+                'notes' => 'Entrega de '.$quantityToDeliver.' unidades. Orden: '.$order->order_number,
                 'created_at' => $validated['delivery_date'],
             ]);
-            
+
             $product = tpspProduct::find($order->product_id);
             if ($product) {
                 $product->decrement('stock', $quantityToDeliver);
             }
 
             $order->quantity_delivered = ($order->quantity_delivered ?? 0) + $quantityToDeliver;
-            
+
             if ($order->quantity_delivered >= $order->quantity_requested) {
                 $order->status = 'Completado';
             }
@@ -464,12 +549,188 @@ class TpspProductionOrderController extends Controller
             $order->save();
 
             DB::commit();
-            
-            return response()->json($order->load('product'));
+
+            // Se devuelve la orden (compatibilidad) y el id de la entrega recién
+            // creada, para que el modal pueda abonar sobre ella en el mismo paso.
+            $response = $order->load('product')->toArray();
+            $response['delivery_id'] = $movement->id;
+
+            return response()->json($response);
 
         } catch (\Exception $e) {
             DB::rollBack();
-            return response()->json(['message' => 'Error al procesar la entrega: ' . $e->getMessage()], 500);
+
+            return response()->json(['message' => 'Error al procesar la entrega: '.$e->getMessage()], 500);
         }
+    }
+
+    /**
+     * Devuelve todo lo que necesita el modal "Gestionar orden" en una sola
+     * llamada: avance de producción, entregas y el desglose de abonos.
+     */
+    public function summary($id)
+    {
+        $order = TpspProductionOrder::with('product')->findOrFail($id);
+
+        $deliveries = tpspInventoryMovement::with(['payments' => function ($query) {
+            $query->orderBy('payment_date')->orderBy('id');
+        }])
+            ->where('reference_type', TpspProductionOrder::class)
+            ->where('reference_id', $order->id)
+            ->where('type', 'Venta')
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get();
+
+        $totalSold = round((float) $deliveries->sum('total_price'), 2);
+        $totalPaid = round((float) $deliveries->sum('amount_paid'), 2);
+
+        $deliveriesPayload = $deliveries->map(function ($delivery) {
+            $total = round((float) $delivery->total_price, 2);
+            $paid = round((float) $delivery->amount_paid, 2);
+            $paymentsSum = round((float) $delivery->payments->sum('amount'), 2);
+
+            return [
+                'id' => $delivery->id,
+                'quantity' => abs((int) $delivery->quantity),
+                'delivery_date' => optional($delivery->created_at)->toDateString(),
+                'unit_price' => round((float) $delivery->unit_price, 2),
+                'total_price' => $total,
+                'amount_paid' => $paid,
+                'balance' => round($total - $paid, 2),
+                'notes' => $delivery->notes,
+                // Abonos capturados antes de existir esta bitácora: se muestran
+                // aparte para que el desglose cuadre con el acumulado.
+                'legacy_paid' => max(0, round($paid - $paymentsSum, 2)),
+                'payments' => $delivery->payments->map(function ($payment) {
+                    return [
+                        'id' => $payment->id,
+                        'amount' => round((float) $payment->amount, 2),
+                        'payment_date' => optional($payment->payment_date)->toDateString(),
+                        'method' => $payment->method,
+                        'notes' => $payment->notes,
+                    ];
+                })->values(),
+            ];
+        })->values();
+
+        return response()->json([
+            'order' => $order,
+            'progress' => [
+                'requested' => (int) $order->quantity_requested,
+                'produced' => (int) $order->quantity_produced,
+                'delivered' => (int) ($order->quantity_delivered ?? 0),
+                'pending_to_produce' => max(0, (int) $order->quantity_requested - (int) $order->quantity_produced),
+                'available_to_deliver' => max(0, (int) $order->quantity_produced - (int) ($order->quantity_delivered ?? 0)),
+                'can_move' => ! in_array($order->status, ['Completado', 'Cancelado'], true),
+            ],
+            'deliveries' => $deliveriesPayload,
+            'totals' => [
+                'total_sold' => $totalSold,
+                'total_paid' => $totalPaid,
+                'balance' => round($totalSold - $totalPaid, 2),
+            ],
+        ]);
+    }
+
+    /**
+     * Registra un abono sobre una entrega. Se permiten varios abonos por
+     * entrega; el acumulado `amount_paid` se mantiene sincronizado.
+     */
+    public function storePayment(Request $request, $deliveryId)
+    {
+        $validated = $request->validate([
+            'amount' => 'required|numeric|min:0.01',
+            'payment_date' => 'nullable|date',
+            'method' => 'nullable|string|max:60',
+            'notes' => 'nullable|string|max:500',
+        ]);
+
+        $movement = tpspInventoryMovement::findOrFail($deliveryId);
+
+        if ($movement->type !== 'Venta') {
+            return response()->json(['message' => 'Solo se pueden registrar abonos sobre entregas.'], 422);
+        }
+
+        $total = round((float) $movement->total_price, 2);
+        $paid = round((float) $movement->amount_paid, 2);
+        $balance = round($total - $paid, 2);
+        $amount = round((float) $validated['amount'], 2);
+
+        if ($amount > $balance + 0.009) {
+            return response()->json([
+                'message' => 'El abono ($'.number_format($amount, 2).') excede el saldo pendiente ($'.number_format(max($balance, 0), 2).').',
+            ], 422);
+        }
+
+        try {
+            DB::beginTransaction();
+
+            $payment = $movement->payments()->create([
+                'amount' => $amount,
+                'payment_date' => $validated['payment_date'] ?? now()->toDateString(),
+                'method' => $validated['method'] ?? null,
+                'notes' => $validated['notes'] ?? null,
+            ]);
+
+            $movement->update([
+                'amount_paid' => round($paid + $amount, 2),
+                'payment_date' => $payment->payment_date,
+            ]);
+
+            DB::commit();
+        } catch (\Exception $e) {
+            DB::rollBack();
+
+            return response()->json(['message' => 'Error al registrar el abono: '.$e->getMessage()], 500);
+        }
+
+        return response()->json([
+            'payment' => [
+                'id' => $payment->id,
+                'amount' => $amount,
+                'payment_date' => optional($payment->payment_date)->toDateString(),
+                'method' => $payment->method,
+                'notes' => $payment->notes,
+            ],
+            'amount_paid' => round($paid + $amount, 2),
+            'balance' => round($total - ($paid + $amount), 2),
+        ], 201);
+    }
+
+    /**
+     * Elimina un abono capturado por error y recalcula el saldo de la entrega.
+     */
+    public function destroyPayment($deliveryId, $paymentId)
+    {
+        $movement = tpspInventoryMovement::findOrFail($deliveryId);
+
+        $payment = tpspDeliveryPayment::where('tpsp_inventory_movement_id', $movement->id)
+            ->findOrFail($paymentId);
+
+        try {
+            DB::beginTransaction();
+
+            $amount = round((float) $payment->amount, 2);
+            $payment->delete();
+
+            $newPaid = max(0, round((float) $movement->amount_paid - $amount, 2));
+
+            $movement->update([
+                'amount_paid' => $newPaid,
+                'payment_date' => $movement->payments()->max('payment_date'),
+            ]);
+
+            DB::commit();
+        } catch (\Exception $e) {
+            DB::rollBack();
+
+            return response()->json(['message' => 'Error al eliminar el abono: '.$e->getMessage()], 500);
+        }
+
+        return response()->json([
+            'amount_paid' => $newPaid,
+            'balance' => round((float) $movement->total_price - $newPaid, 2),
+        ]);
     }
 }

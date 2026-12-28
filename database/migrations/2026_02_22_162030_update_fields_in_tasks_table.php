@@ -15,7 +15,7 @@ return new class extends Migration
             $table->date('start_date')->nullable()->after('priority');
             $table->date('end_date')->nullable()->after('start_date');
             $table->boolean('is_high_priority')->default(false)->after('end_date');
-        
+
         });
     }
 

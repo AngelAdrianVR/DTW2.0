@@ -153,6 +153,7 @@ class WebContentController extends Controller
     public function destroy(WebContent $webContent)
     {
         $webContent->delete();
+
         return redirect()->back()->with('success', 'Contenido eliminado.');
     }
 
@@ -160,6 +161,7 @@ class WebContentController extends Controller
     public function destroyMedia(Media $media)
     {
         $media->delete();
+
         return redirect()->back()->with('success', 'Imagen eliminada correctamente.');
     }
 
@@ -176,7 +178,7 @@ class WebContentController extends Controller
         try {
             $webContent->addMediaFromRequest('cover')->toMediaCollection('cover');
         } catch (\Throwable $e) {
-            Log::warning('No se pudo guardar la portada del contenido ' . $webContent->id . ': ' . $e->getMessage());
+            Log::warning('No se pudo guardar la portada del contenido '.$webContent->id.': '.$e->getMessage());
         }
     }
 }

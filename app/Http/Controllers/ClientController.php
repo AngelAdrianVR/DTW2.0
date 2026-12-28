@@ -6,20 +6,22 @@ use App\Models\Client;
 use App\Models\Quote;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Inertia\Inertia;
 use Illuminate\Support\Facades\Redirect;
+use Inertia\Inertia;
 
 class ClientController extends Controller
 {
     public function index(Request $request)
     {
+        $this->authorize('viewAny', Client::class);
+
         /**
          * MODIFICACIÓN: Se ha cambiado la forma de calcular el 'total_billed'.
          * Ahora se usa una subconsulta para sumar los montos de las cotizaciones
          * APLICANDO el descuento correspondiente a cada una, asegurando que el total sea correcto.
          */
         $totalBilledSubQuery = Quote::from('quotes as q_sub')
-            ->selectRaw('SUM(q_sub.amount * (1 - COALESCE(q_sub.percentage_discount, 0) / 100))')
+            ->selectRaw('SUM(q_sub.amount * (1 - COALESCE(q_sub.percentage_discount, 0) / 100.0))')
             ->whereColumn('q_sub.client_id', 'clients.id')
             ->whereIn('q_sub.status', ['Aceptado', 'Pagado']);
 
@@ -28,10 +30,13 @@ class ClientController extends Controller
             ->selectSub($totalBilledSubQuery, 'total_billed') // Se agrega el total facturado ya calculado
             ->withSum('payments as total_paid', 'amount') // El total pagado no cambia
             // Carga las cotizaciones para el modal de pago. El accesor 'final_amount' estará disponible.
+            // Se incluyen las columnas fiscales (factura, retención, bandera RESICO) porque
+            // sin ellas el accesor calcula el total sin IVA ni retención y el modal muestra
+            // un saldo equivocado.
             ->with(['quotes' => function ($query) {
-                $query->select('id', 'client_id', 'quote_code', 'percentage_discount', 'title', 'amount', 'status', 'origin')
-                      ->whereIn('status', ['Aceptado', 'Pagado'])
-                      ->withSum('payments as total_paid', 'amount');
+                $query->select('id', 'client_id', 'quote_code', 'percentage_discount', 'title', 'amount', 'status', 'origin', 'needs_invoice', 'isr_retention', 'aplica_retencion')
+                    ->whereIn('status', ['Aceptado', 'Pagado'])
+                    ->withSum('payments as total_paid', 'amount');
             }])
             ->get();
 
@@ -42,11 +47,15 @@ class ClientController extends Controller
 
     public function create()
     {
+        $this->authorize('create', Client::class);
+
         return Inertia::render('Client/Create');
     }
 
-     public function store(Request $request)
+    public function store(Request $request)
     {
+        $this->authorize('create', Client::class);
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'tax_id' => 'nullable|string|max:255|unique:clients,tax_id',
@@ -73,7 +82,7 @@ class ClientController extends Controller
                 'regimen_fiscal' => $validated['regimen_fiscal'],
             ]);
 
-            if (!empty($validated['contacts'])) {
+            if (! empty($validated['contacts'])) {
                 // El método createMany es perfecto para esto.
                 $client->contacts()->createMany($validated['contacts']);
             }
@@ -84,6 +93,8 @@ class ClientController extends Controller
 
     public function show(Client $client)
     {
+        $this->authorize('view', $client);
+
         $client->load([
             'contacts',
             'media', // Carga los documentos del cliente (Spatie Media Library)
@@ -93,8 +104,8 @@ class ClientController extends Controller
             },
             'quotes' => function ($query) {
                 $query->orderBy('created_at', 'desc')
-                      ->withSum('payments as total_paid', 'amount');
-            }
+                    ->withSum('payments as total_paid', 'amount');
+            },
         ]);
 
         /**
@@ -103,8 +114,8 @@ class ClientController extends Controller
          */
         $total_billed = $client->quotes()
             ->whereIn('status', ['Aceptado', 'Pagado'])
-            ->sum(DB::raw('amount * (1 - COALESCE(percentage_discount, 0) / 100)'));
-        
+            ->sum(DB::raw('amount * (1 - COALESCE(percentage_discount, 0) / 100.0)'));
+
         $total_paid = $client->payments()->sum('amount');
 
         return Inertia::render('Client/Show', [
@@ -116,6 +127,8 @@ class ClientController extends Controller
 
     public function edit(Client $client)
     {
+        $this->authorize('update', $client);
+
         // Cargamos la relación de contactos para que estén disponibles en el prop.
         $client->load('contacts');
 
@@ -127,10 +140,12 @@ class ClientController extends Controller
 
     public function update(Request $request, Client $client)
     {
+        $this->authorize('update', $client);
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             // Al validar el tax_id único, debemos ignorar el del cliente actual.
-            'tax_id' => 'nullable|string|max:255|unique:clients,tax_id,' . $client->id,
+            'tax_id' => 'nullable|string|max:255|unique:clients,tax_id,'.$client->id,
             'address' => 'nullable|string',
             'status' => 'required|in:Cliente,Prospecto',
             'source' => 'nullable|string|max:255',
@@ -158,9 +173,9 @@ class ClientController extends Controller
             // Un método simple y robusto es eliminar los anteriores y crear los nuevos.
             $client->contacts()->delete();
 
-            if (!empty($validated['contacts'])) {
+            if (! empty($validated['contacts'])) {
                 // Filtramos para asegurar que no se envíen IDs u otros campos extra.
-                $contactsData = array_map(function($contact) {
+                $contactsData = array_map(function ($contact) {
                     return [
                         'name' => $contact['name'],
                         'email' => $contact['email'],
@@ -168,7 +183,7 @@ class ClientController extends Controller
                         'position' => $contact['position'],
                     ];
                 }, $validated['contacts']);
-                
+
                 $client->contacts()->createMany($contactsData);
             }
         });
@@ -178,6 +193,8 @@ class ClientController extends Controller
 
     public function destroy(Client $client)
     {
+        $this->authorize('delete', $client);
+
         $client->delete();
 
         // Usamos Redirect::route() para asegurar que la redirección sea correcta
@@ -189,6 +206,8 @@ class ClientController extends Controller
      */
     public function uploadDocument(Request $request, Client $client)
     {
+        $this->authorize('update', $client);
+
         $request->validate([
             'document' => 'required|file|mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx|max:20480',
         ]);
@@ -204,6 +223,8 @@ class ClientController extends Controller
      */
     public function deleteDocument(Client $client, $mediaId)
     {
+        $this->authorize('update', $client);
+
         $media = $client->media()->findOrFail($mediaId);
         $media->delete();
 

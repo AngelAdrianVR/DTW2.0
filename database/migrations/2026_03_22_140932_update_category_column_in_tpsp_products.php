@@ -9,7 +9,7 @@ return new class extends Migration
     {
         // SQLite no soporta MODIFY COLUMN, y los ENUM se almacenan como VARCHAR de todos modos
         if (DB::getDriverName() !== 'sqlite') {
-            DB::statement("ALTER TABLE tpsp_products MODIFY COLUMN category VARCHAR(255) NOT NULL");
+            DB::statement('ALTER TABLE tpsp_products MODIFY COLUMN category VARCHAR(255) NOT NULL');
         }
     }
 

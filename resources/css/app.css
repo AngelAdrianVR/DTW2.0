@@ -473,5 +473,16 @@ html {
   .snow-curtain {
     display: none !important;
   }
+
+  /* PrimeVue monta los tooltips en <body>, fuera de las barras que llevan
+     `print:hidden`. Si el usuario pulsa Imprimir con el tooltip visible,
+     éste se colaba en el PDF. El tooltip es sólo ayuda en pantalla. */
+  .p-tooltip,
+  .p-tooltip-arrow,
+  .p-tooltip-text,
+  [data-pc-name="tooltip"],
+  [role="tooltip"] {
+    display: none !important;
+  }
 }
 

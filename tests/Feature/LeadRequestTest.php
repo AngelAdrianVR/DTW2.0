@@ -64,7 +64,8 @@ class LeadRequestTest extends TestCase
         $this->assertStringContainsString('Resumen de la calculadora financiera', $quote->description);
         $this->assertStringContainsString('12,000.00 MXN', $quote->description);
 
-        Mail::assertSent(LeadNotification::class, function (LeadNotification $mail) use ($quote) {
+        // El aviso interno se encola (ShouldQueue): el lead se responde al instante.
+        Mail::assertQueued(LeadNotification::class, function (LeadNotification $mail) use ($quote) {
             return $mail->hasTo(config('dtw.lead_email')) && $mail->quote->is($quote);
         });
     }
@@ -79,7 +80,7 @@ class LeadRequestTest extends TestCase
 
         $this->assertNull($quote->calculator_payload);
         $this->assertSame('Ferretería del Norte', $quote->company);
-        Mail::assertSent(LeadNotification::class);
+        Mail::assertQueued(LeadNotification::class);
     }
 
     public function test_calculator_percentages_are_clamped_before_saving(): void
@@ -125,7 +126,7 @@ class LeadRequestTest extends TestCase
         ]);
 
         $this->assertDatabaseCount('quotes', 0);
-        Mail::assertNothingSent();
+        Mail::assertNothingQueued();
     }
 
     public function test_a_failing_mail_does_not_lose_the_lead(): void

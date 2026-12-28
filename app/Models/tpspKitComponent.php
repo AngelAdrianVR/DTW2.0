@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Models\tpspProduct;
 use Illuminate\Database\Eloquent\Model;
 
 class tpspKitComponent extends Model

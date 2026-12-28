@@ -3,10 +3,10 @@
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
-use Inertia\Inertia;
 use Illuminate\Http\Request;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -23,7 +23,10 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\TrackPageVisits::class,
         ]);
 
-        //
+        // Rutas solo para administradores: `->middleware('admin')`.
+        $middleware->alias([
+            'admin' => \App\Http\Middleware\EnsureUserIsAdmin::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
         // lógica para el error 404
@@ -37,9 +40,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->respond(function (Response $response, \Throwable $exception, Request $request) {
             if (! app()->environment(['local', 'testing']) && $response->getStatusCode() === 419) {
                 return Inertia::render('Errors/419', [
-                    'status' => 419
+                    'status' => 419,
                 ])->toResponse($request)->setStatusCode(419);
             }
+
             return $response;
         });
     })->create();
