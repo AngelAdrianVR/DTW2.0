@@ -14,6 +14,7 @@ import Toast from 'primevue/toast';
 import { useToast } from 'primevue/usetoast';
 import TaskFormDialog from '@/Components/MyComponents/TaskFormDialog.vue';
 import { formatCurrency, quoteFolio } from '@/utils/quoteMoney';
+import { useActiveTask } from '@/Composables/useActiveTask';
 
 const page = usePage();
 
@@ -21,6 +22,13 @@ const toast = useToast();
 
 const project = computed(() => page.props.project);
 const allUsers = computed(() => page.props.users || []);
+
+// El dock flotante del asistente (AppLayout) se alimenta de `tasks.active` y
+// sólo se refresca al montar, al volver a la pestaña y cada 45 s. Esta vista
+// conserva el estado entre visitas de Inertia (`preserveState`), así que hay
+// que avisarle a mano cuando desde aquí cambia el estado, se edita o se borra
+// una tarea: si no, el botón global queda desfasado hasta recargar.
+const { refresh: refreshActiveTask } = useActiveTask();
 
 // --- Tiempo invertido (métricas del encabezado) ---
 const investedMinutes = computed(() =>
@@ -57,6 +65,31 @@ const quote = computed(() => project.value?.quote || null);
 const quoteServices = computed(() => quote.value?.items || []);
 const quoteCurrency = computed(() => quote.value?.currency || 'MXN');
 const formatQuoteMoney = (value) => formatCurrency(value, quoteCurrency.value);
+
+/**
+ * La descripción de la cotización puede ser HTML enriquecido (editor Quill)
+ * o texto plano con saltos de línea (calculadora). Se limpian sólo las reglas
+ * que rompen el layout —igual que en la vista previa de la cotización— para
+ * conservar negritas, listas y enters al mostrarla en la pestaña «Detalles».
+ */
+const cleanQuoteDescription = computed(() => {
+    if (!quote.value?.description) return '';
+
+    const html = String(quote.value.description)
+        .replace(/word-break:\s*[^;]+;?/gi, '')
+        .replace(/word-wrap:\s*[^;]+;?/gi, '')
+        .replace(/overflow-wrap:\s*[^;]+;?/gi, '')
+        .replace(/text-align:\s*justify;?/gi, '')
+        .replace(/white-space:\s*[^;]+;?/gi, '');
+
+    // El editor vacío guarda algo como `<p><br></p>`: sin texto ni imágenes
+    // no hay nada que mostrar (y se conserva el aviso de «sin servicios»).
+    const hasContent =
+        /<img\b/i.test(html) ||
+        html.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim() !== '';
+
+    return hasContent ? html : '';
+});
 
 // El hilo llega del más reciente al más antiguo: se muestra cronológico.
 const conversation = computed(() => [...(quote.value?.responses || [])].reverse());
@@ -434,6 +467,10 @@ const submitUpdateTask = () => {
                     fillEditTaskForm(freshTask);
                 }
                 editTaskForm.clearErrors();
+                // Título, fechas, prioridad y checklist también se muestran en
+                // el asistente: se refresca para que el dock/drawer no queden
+                // con datos viejos.
+                refreshActiveTask();
                 toast.add({ severity: 'success', summary: 'Guardado', detail: 'Tarea y actividades actualizadas', life: 3000 });
             },
         });
@@ -459,6 +496,8 @@ const confirmDeleteTask = () => {
             isDeleteTaskConfirmVisible.value = false;
             isEditTaskModalVisible.value = false;
             selectedTask.value = null;
+            // Si la tarea borrada estaba «En proceso», debe salir del dock.
+            refreshActiveTask();
             toast.add({ severity: 'success', summary: 'Éxito', detail: 'Tarea eliminada exitosamente', life: 3000 });
         },
         onFinish: () => {
@@ -504,6 +543,10 @@ const onDrop = (newStatus) => {
     }, {
         preserveScroll: true,
         preserveState: true,
+        // El patch de Inertia no remonta el layout: se refresca el asistente
+        // global para que el dock muestre la tarea «En proceso» (o la quite)
+        // sin recargar la página.
+        onSuccess: () => refreshActiveTask(),
         onError: (errors) => {
             if (taskToMove) {
                 taskToMove.status = originalStatus;
@@ -689,7 +732,7 @@ const getKanbanHeaderStyle = (status) => {
                     <div class="pointer-events-none absolute inset-0 bg-gradient-to-br from-cyan-50 via-white to-white dark:from-cyan-950/25 dark:via-zinc-900 dark:to-zinc-900"></div>
 
                     <div class="relative p-3 md:p-4">
-                        <!-- Fila superior: volver, estado, número, tiempo total, avance y acciones -->
+                        <!-- Fila superior: volver, estado, tiempo total, avance y acciones -->
                         <div class="flex flex-wrap items-center gap-x-2 gap-y-2">
                             <Link :href="route('projects.index')"
                                   class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white shadow-sm transition-all duration-200 hover:bg-gray-50 hover:shadow dark:border-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700"
@@ -698,11 +741,6 @@ const getKanbanHeaderStyle = (status) => {
                             </Link>
 
                             <Tag :value="project.status" :severity="getStatusSeverity(project.status)" />
-
-                            <span class="inline-flex items-center gap-1 rounded-full border border-gray-200/70 bg-white/70 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-gray-500 dark:border-zinc-700 dark:bg-zinc-900/60 dark:text-zinc-400">
-                                <i class="pi pi-hashtag text-[9px]"></i>
-                                Proyecto #{{ project.id }}
-                            </span>
 
                             <span class="hidden h-4 w-px bg-gray-200 dark:bg-zinc-700 sm:block"></span>
 
@@ -742,10 +780,8 @@ const getKanbanHeaderStyle = (status) => {
 
                         <!-- Título y datos generales -->
                         <div class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                            <h1 class="flex min-w-0 items-center gap-2 text-lg font-extrabold leading-tight tracking-tight text-gray-900 dark:text-white md:text-xl">
-                                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-cyan-200/70 bg-cyan-100/70 dark:border-cyan-500/20 dark:bg-cyan-500/10">
-                                    <i class="pi pi-folder-open text-xs text-cyan-600 dark:text-cyan-400"></i>
-                                </span>
+                            <h1 class="flex min-w-0 items-baseline gap-1.5 text-lg font-extrabold leading-tight tracking-tight text-gray-900 dark:text-white md:text-xl">
+                                <span class="shrink-0 text-sm font-bold tabular-nums text-gray-400 dark:text-zinc-500 md:text-base">#{{ project.id }}</span>
                                 <span class="break-words">{{ project.name }}</span>
                             </h1>
 
@@ -765,13 +801,8 @@ const getKanbanHeaderStyle = (status) => {
                             </div>
                         </div>
 
-                        <!-- Tiempo por persona: clic en una persona para filtrar sus tareas -->
+                        <!-- Tiempo registrado por persona: clic en una persona para filtrar sus tareas -->
                         <div v-if="timeInvestedByUser.length" class="mt-2.5 flex flex-wrap items-center gap-1.5">
-                            <span class="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.14em] text-gray-400 dark:text-zinc-500">
-                                <i class="pi pi-users text-[9px]"></i>
-                                Tiempo por persona
-                            </span>
-
                             <button v-for="item in timeInvestedByUser" :key="item.user.id"
                                     type="button"
                                     class="group inline-flex items-center gap-1.5 rounded-full border py-0.5 pl-1 pr-2.5 text-left transition-all duration-200"
@@ -930,7 +961,6 @@ const getKanbanHeaderStyle = (status) => {
                                             <div class="min-w-0">
                                                 <h5 class="text-xs font-bold text-gray-400 uppercase tracking-wider">Detalles de la cotización</h5>
                                                 <p v-if="quote?.title" class="mt-1 text-base font-bold text-gray-800 dark:text-white break-words">{{ quote.title }}</p>
-                                                <p v-if="quote?.description" class="mt-1 text-xs text-gray-500 dark:text-gray-400 leading-relaxed whitespace-pre-wrap break-words">{{ cleanText(quote.description) }}</p>
                                             </div>
                                             <Link v-if="quote" :href="route('quotes.show', quote.id)"
                                                   class="inline-flex items-center gap-1.5 rounded-full bg-cyan-50 dark:bg-cyan-900/20 px-3 py-1 text-xs font-bold text-cyan-700 dark:text-cyan-300 border border-cyan-100 dark:border-cyan-800 hover:bg-cyan-100 dark:hover:bg-cyan-900/40 transition-colors">
@@ -974,7 +1004,22 @@ const getKanbanHeaderStyle = (status) => {
                                                         </div>
                                                     </li>
                                                 </ul>
-                                                <p v-else class="rounded-xl bg-gray-50/70 dark:bg-zinc-800/30 px-4 py-5 text-center text-xs italic text-gray-400 dark:text-gray-500">
+
+                                                <!-- Alcances y notas. En una cotización con monto global
+                                                     (sin conceptos) aquí va la descripción completa, que es
+                                                     donde se describen los servicios. Se pinta como HTML
+                                                     enriquecido para respetar enters, negritas y listas. -->
+                                                <div v-if="cleanQuoteDescription" :class="quoteServices.length ? 'mt-4' : ''">
+                                                    <p v-if="quoteServices.length" class="mb-2 text-[10px] font-bold uppercase tracking-wide text-gray-400 dark:text-gray-500">
+                                                        Alcances y notas
+                                                    </p>
+                                                    <div
+                                                        class="quote-details-html rounded-xl border border-gray-100 bg-gray-50/40 p-4 text-sm leading-relaxed text-gray-600 dark:border-zinc-800 dark:bg-zinc-800/20 dark:text-gray-300"
+                                                        v-html="cleanQuoteDescription"
+                                                    ></div>
+                                                </div>
+
+                                                <p v-if="!quoteServices.length && !cleanQuoteDescription" class="rounded-xl bg-gray-50/70 dark:bg-zinc-800/30 px-4 py-5 text-center text-xs italic text-gray-400 dark:text-gray-500">
                                                     La cotización no tiene servicios capturados.
                                                 </p>
                                             </section>
@@ -1158,6 +1203,42 @@ const getKanbanHeaderStyle = (status) => {
 .dark :deep(.p-dialog-header) { color: theme('colors.white') !important; }
 :deep(.p-dialog-content) { color: theme('colors.gray.600') !important; }
 .dark :deep(.p-dialog-content) { color: theme('colors.gray.300') !important; }
+
+/* Descripción de la cotización (editor enriquecido o texto plano):
+   conserva el acomodo original —enters, negritas, listas— sin desbordar. */
+.quote-details-html {
+    width: 100%;
+    max-width: 100%;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+.quote-details-html :deep(*) {
+    max-width: 100%;
+    word-break: normal !important;
+    overflow-wrap: break-word !important;
+    hyphens: none !important;
+    text-align: left !important;
+}
+.quote-details-html :deep(p) { margin-bottom: 0.6em !important; }
+.quote-details-html :deep(p:last-child) { margin-bottom: 0 !important; }
+.quote-details-html :deep(ul) { list-style-type: disc !important; padding-left: 1.5em !important; margin-bottom: 0.6em !important; }
+.quote-details-html :deep(ol) { list-style-type: decimal !important; padding-left: 1.5em !important; margin-bottom: 0.6em !important; }
+.quote-details-html :deep(li) { margin-bottom: 0.25em !important; }
+.quote-details-html :deep(strong),
+.quote-details-html :deep(b) { font-weight: 700 !important; }
+.quote-details-html :deep(em),
+.quote-details-html :deep(i) { font-style: italic !important; }
+.quote-details-html :deep(u) { text-decoration: underline !important; }
+.quote-details-html :deep(h1) { font-size: 1.25rem !important; font-weight: 700 !important; margin-bottom: 0.4em !important; }
+.quote-details-html :deep(h2) { font-size: 1.1rem !important; font-weight: 700 !important; margin-bottom: 0.4em !important; }
+.quote-details-html :deep(h3) { font-size: 1rem !important; font-weight: 700 !important; margin-bottom: 0.4em !important; }
+.quote-details-html :deep(blockquote) {
+    border-left: 3px solid theme('colors.gray.300');
+    padding-left: 0.75em;
+    color: theme('colors.gray.500');
+}
+.quote-details-html :deep(img) { max-width: 100%; height: auto; }
 </style>
 
 <style>

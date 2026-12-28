@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\EncryptedArray;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -52,8 +53,11 @@ class HostingClient extends Model
         'hosted_urls' => 'array',
         // Credenciales de soporte cifradas con APP_KEY (F2-2). Al escribir se
         // cifra el JSON completo y al leer se descifra y se devuelve el arreglo.
+        // `EncryptedArray` es el `encrypted:array` de Laravel pero tolerante: si
+        // el renglón quedó en texto plano (o cifrado con otra APP_KEY) la ficha
+        // del hosting no se cae con "The payload is invalid.".
         'support_password' => 'encrypted',
-        'support_credentials' => 'encrypted:array',
+        'support_credentials' => EncryptedArray::class,
     ];
 
     /**

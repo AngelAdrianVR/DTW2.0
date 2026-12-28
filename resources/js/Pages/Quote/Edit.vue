@@ -129,7 +129,7 @@ const submit = () => {
                                              el estado ya se ve en el formulario y el chip descuadra el encabezado. -->
                                         <QuotePreview :data="previewData" :client="selectedClient" :quoteId="quote.id"
                                             :createdAt="quote.created_at" :accepted="wasAccepted"
-                                            :show-accepted-label="false" :currency="previewCurrency" />
+                                            :show-accepted-label="false" :currency="previewCurrency" preview />
                                     </div>
                                 </div>
                                 <p class="mt-3 shrink-0 px-1 text-[11px] leading-relaxed text-gray-400">

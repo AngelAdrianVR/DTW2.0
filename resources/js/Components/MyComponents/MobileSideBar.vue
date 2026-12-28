@@ -2,8 +2,7 @@
 import { ref, onMounted, computed, watch } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
 import ApplicationMark from '@/Components/ApplicationMark.vue';
-// Importa el composable
-import { usePomodoro } from '@/Composables/usePomodoro';
+import NavIcon from '@/Components/MyComponents/NavIcon.vue';
 
 const props = defineProps({
     navigation: Array,
@@ -11,9 +10,6 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['update:isOpen']);
-
-// Usa el composable para controlar el modal
-const { toggleModal } = usePomodoro();
 
 // --- STATE MANAGEMENT ---
 
@@ -179,10 +175,12 @@ onMounted(() => {
                     <!-- Grouped Navigation Item -->
                     <div v-if="item.children" class="relative">
                         <!-- CAMBIO: dark:text-zinc-100, dark:hover:bg-zinc-800 -->
-                        <button @click="toggleGroup(item.name)" class="flex items-center justify-between w-full p-2 rounded-lg transition-colors duration-200"
+                        <button @click="toggleGroup(item.name)" class="group flex items-center justify-between w-full p-2 rounded-lg transition-colors duration-200"
                             :class="{ 'bg-blue-500/10 border-blue-400 text-blue-600 dark:text-zinc-100 shadow-lg': isGroupActive(item), 'hover:bg-gray-100 dark:hover:bg-zinc-800': !isGroupActive(item) }">
                             <div class="flex items-center">
-                                <div v-html="item.icon" class="size-6"></div>
+                                <div class="size-6 shrink-0 transition-transform duration-200 group-hover:scale-110">
+                                    <NavIcon :name="item.icon" class="size-6" />
+                                </div>
                                 <span class="ml-4 font-medium">{{ item.name }}</span>
                             </div>
                             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 transition-transform duration-200" :class="{'rotate-90': openGroups[item.name]}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
@@ -200,22 +198,14 @@ onMounted(() => {
                     </div>
 
                     <!-- Single Navigation Item -->
-                    <Link v-else :href="item.route ? route(item.route) : '#'" @click="closeSidebar" class="flex items-center p-2 rounded-lg transition-colors duration-200" :class="{ 'bg-blue-500/10 border-blue-400 text-blue-600 dark:text-zinc-100 shadow-lg': item.active, 'hover:bg-gray-100 dark:hover:bg-zinc-800': !item.active }">
-                        <div v-html="item.icon" class="size-6"></div>
+                    <Link v-else :href="item.route ? route(item.route) : '#'" @click="closeSidebar" class="group flex items-center p-2 rounded-lg transition-colors duration-200" :class="{ 'bg-blue-500/10 border-blue-400 text-blue-600 dark:text-zinc-100 shadow-lg': item.active, 'hover:bg-gray-100 dark:hover:bg-zinc-800': !item.active }">
+                        <div class="size-6 shrink-0 transition-transform duration-200 group-hover:scale-110">
+                            <NavIcon :name="item.icon" class="size-6" />
+                        </div>
                         <span class="ml-4 font-medium">{{ item.name }}</span>
                     </Link>
                 </div>
             </template>
-            
-            <!-- Pomodoro Button -->
-             <div class="px-4 mt-4">
-                <button @click="toggleModal(true)" class="flex items-center p-2 rounded-lg transition-colors duration-200 w-full hover:bg-gray-100 dark:hover:bg-zinc-800">
-                    <div class="size-6 text-gray-500 dark:text-zinc-400">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                    </div>
-                    <span class="ml-4 font-medium">Pomodoro</span>
-                </button>
-            </div>
         </nav>
 
         <!-- Footer Actions -->

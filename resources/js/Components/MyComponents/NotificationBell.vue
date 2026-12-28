@@ -7,9 +7,10 @@ import axios from 'axios';
  * Campana de notificaciones del navbar (vive junto al modo oscuro).
  *
  * No es una vista: es un panel que se abre encima del navbar. Muestra lo que
- * hizo el cliente con las cotizaciones (aceptó, rechazó o comentó) y al dar
- * clic en un aviso lleva a la cotización. Se refresca sola cada 45 segundos y
- * también en cada navegación del panel.
+ * hizo el cliente con las cotizaciones (aceptó, rechazó o comentó) y las
+ * renovaciones de hosting que están por vencer o ya vencieron; al dar clic en
+ * un aviso lleva a la cotización o al hosting. Se refresca sola cada 45
+ * segundos y también en cada navegación del panel.
  */
 const page = usePage();
 
@@ -141,7 +142,8 @@ const kindIcon = (kind) =>
         accepted: 'pi pi-check',
         rejected: 'pi pi-times',
         comment: 'pi pi-comment',
-        viewed: 'pi pi-eye',
+        hosting_due_soon: 'pi pi-clock',
+        hosting_overdue: 'pi pi-exclamation-triangle',
     })[kind] ?? 'pi pi-bell';
 
 const kindTone = (kind) =>
@@ -149,7 +151,8 @@ const kindTone = (kind) =>
         accepted: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300',
         rejected: 'bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-300',
         comment: 'bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-300',
-        viewed: 'bg-[#6c5b7b]/10 text-[#6c5b7b] dark:bg-purple-500/10 dark:text-purple-300',
+        hosting_due_soon: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300',
+        hosting_overdue: 'bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-300',
     })[kind] ?? 'bg-gray-100 text-gray-500 dark:bg-zinc-800 dark:text-zinc-400';
 
 const timeAgo = (iso) => {
@@ -336,9 +339,9 @@ watch(() => page.url, () => fetchFeed());
 
                             <span class="mt-1 flex items-center gap-1.5 text-[10px] font-semibold text-gray-400 dark:text-zinc-500">
                                 <i class="pi pi-clock text-[8px]"></i>{{ timeAgo(item.created_at) }}
-                                <template v-if="item.quote_code">
+                                <template v-if="item.quote_code || item.provider">
                                     <span class="text-gray-300 dark:text-zinc-600">·</span>
-                                    <span>{{ item.quote_code }}</span>
+                                    <span>{{ item.quote_code || item.provider }}</span>
                                 </template>
                             </span>
                         </span>
@@ -370,7 +373,7 @@ watch(() => page.url, () => fetchFeed());
                         {{ loading ? 'Buscando novedades…' : 'Todo al día' }}
                     </p>
                     <p class="mx-auto mt-1 max-w-[17rem] text-[11.5px] leading-snug text-gray-400 dark:text-zinc-500">
-                        Aquí verás cuando un cliente abra, acepte, rechace o comente una cotización.
+                        Aquí verás cuando un cliente acepte, rechace o comente una cotización, y los hostings que están por vencer o ya vencieron.
                     </p>
                 </div>
 

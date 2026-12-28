@@ -392,4 +392,223 @@ class TpspProductionOrderTest extends TestCase
             'amount_paid' => 300,
         ]);
     }
+
+    /** @test */
+    public function delivery_can_be_edited_and_recalculates_stock_totals_and_status()
+    {
+        [$insumo, $kit] = $this->createBaseKitEnvironment(100, 1);
+        $kit->update(['stock' => 5]);
+
+        $order = tpspProductionOrder::create([
+            'product_id' => $kit->id,
+            'quantity_requested' => 5,
+            'quantity_produced' => 5,
+            'quantity_delivered' => 0,
+            'order_number' => 'TPSP-0001',
+            'status' => 'En Progreso',
+        ]);
+
+        $deliveryId = $this->postJson("/tpsp/production-orders/{$order->id}/deliver", [
+            'quantity' => 3,
+            'delivery_date' => '2026-01-10',
+            'unit_price' => 100,
+        ])->assertOk()->json('delivery_id');
+
+        $this->assertEquals(2, $kit->fresh()->stock);
+
+        // Se corrige la entrega: +1 unidad y otro precio.
+        $this->putJson("/tpsp/production-orders/deliveries/{$deliveryId}", [
+            'quantity' => 4,
+            'unit_price' => 120,
+            'delivery_date' => '2026-01-15',
+        ])->assertOk();
+
+        $this->assertEquals(1, $kit->fresh()->stock);
+        $this->assertDatabaseHas('tpsp_inventory_movements', [
+            'id' => $deliveryId,
+            'quantity' => -4,
+            'total_price' => 480,
+        ]);
+        $this->assertDatabaseHas('tpsp_production_orders', [
+            'id' => $order->id,
+            'quantity_delivered' => 4,
+            'status' => 'En Progreso',
+        ]);
+
+        // No se puede editar por encima de lo producido.
+        $this->putJson("/tpsp/production-orders/deliveries/{$deliveryId}", [
+            'quantity' => 6,
+            'unit_price' => 120,
+        ])->assertStatus(422);
+
+        $this->postJson("/tpsp/production-orders/deliveries/{$deliveryId}/payments", [
+            'amount' => 300,
+        ])->assertStatus(201);
+
+        // Tampoco puede quedar un total menor a lo ya abonado.
+        $this->putJson("/tpsp/production-orders/deliveries/{$deliveryId}", [
+            'quantity' => 1,
+            'unit_price' => 120,
+            'delivery_date' => '2026-01-15',
+        ])->assertStatus(422);
+
+        // Al entregar el resto la orden se completa...
+        $this->postJson("/tpsp/production-orders/{$order->id}/deliver", [
+            'quantity' => 1,
+            'delivery_date' => '2026-01-20',
+            'unit_price' => 120,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('tpsp_production_orders', [
+            'id' => $order->id,
+            'quantity_delivered' => 5,
+            'status' => 'Completado',
+        ]);
+
+        // ...y si luego se corrige a la baja, vuelve a En Progreso.
+        $this->putJson("/tpsp/production-orders/deliveries/{$deliveryId}", [
+            'quantity' => 3,
+            'unit_price' => 120,
+            'delivery_date' => '2026-01-15',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('tpsp_production_orders', [
+            'id' => $order->id,
+            'quantity_delivered' => 4,
+            'status' => 'En Progreso',
+        ]);
+        $this->assertEquals(1, $kit->fresh()->stock);
+    }
+
+    /** @test */
+    public function delivery_can_be_deleted_restoring_stock_and_removing_its_payments()
+    {
+        [$insumo, $kit] = $this->createBaseKitEnvironment(100, 1);
+        $kit->update(['stock' => 5]);
+
+        $order = tpspProductionOrder::create([
+            'product_id' => $kit->id,
+            'quantity_requested' => 5,
+            'quantity_produced' => 5,
+            'quantity_delivered' => 0,
+            'order_number' => 'TPSP-0001',
+            'status' => 'En Progreso',
+        ]);
+
+        $deliveryId = $this->postJson("/tpsp/production-orders/{$order->id}/deliver", [
+            'quantity' => 2,
+            'delivery_date' => now()->format('Y-m-d'),
+            'unit_price' => 100,
+        ])->assertOk()->json('delivery_id');
+
+        $this->postJson("/tpsp/production-orders/deliveries/{$deliveryId}/payments", [
+            'amount' => 150,
+        ])->assertStatus(201);
+
+        $this->assertEquals(3, $kit->fresh()->stock);
+
+        $this->deleteJson("/tpsp/production-orders/deliveries/{$deliveryId}")->assertOk();
+
+        // El stock regresa, los abonos se van con la entrega y la orden sigue abierta.
+        $this->assertEquals(5, $kit->fresh()->stock);
+        $this->assertDatabaseMissing('tpsp_inventory_movements', ['id' => $deliveryId]);
+        $this->assertDatabaseCount('tpsp_delivery_payments', 0);
+        $this->assertDatabaseHas('tpsp_production_orders', [
+            'id' => $order->id,
+            'quantity_delivered' => 0,
+            'status' => 'En Progreso',
+        ]);
+
+        // Si la entrega había completado la orden, al eliminarla vuelve a En Progreso.
+        $fullDeliveryId = $this->postJson("/tpsp/production-orders/{$order->id}/deliver", [
+            'quantity' => 5,
+            'delivery_date' => now()->format('Y-m-d'),
+            'unit_price' => 100,
+        ])->assertOk()->json('delivery_id');
+
+        $this->assertDatabaseHas('tpsp_production_orders', [
+            'id' => $order->id,
+            'status' => 'Completado',
+        ]);
+
+        $this->deleteJson("/tpsp/production-orders/deliveries/{$fullDeliveryId}")->assertOk();
+
+        $this->assertDatabaseHas('tpsp_production_orders', [
+            'id' => $order->id,
+            'quantity_delivered' => 0,
+            'status' => 'En Progreso',
+        ]);
+        $this->assertEquals(5, $kit->fresh()->stock);
+
+        $summary = $this->getJson("/tpsp/production-orders/{$order->id}/summary");
+        $summary->assertOk();
+        $this->assertEquals(0, (float) $summary->json('totals.total_sold'));
+        $this->assertEquals(0, (float) $summary->json('totals.total_paid'));
+    }
+
+    /** @test */
+    public function payment_can_be_edited_within_the_delivery_balance()
+    {
+        [$insumo, $kit] = $this->createBaseKitEnvironment(100, 1);
+        $kit->update(['stock' => 5]);
+
+        $order = tpspProductionOrder::create([
+            'product_id' => $kit->id,
+            'quantity_requested' => 5,
+            'quantity_produced' => 5,
+            'quantity_delivered' => 0,
+            'order_number' => 'TPSP-0001',
+            'status' => 'En Progreso',
+        ]);
+
+        // Entrega de $500.
+        $deliveryId = $this->postJson("/tpsp/production-orders/{$order->id}/deliver", [
+            'quantity' => 5,
+            'delivery_date' => now()->format('Y-m-d'),
+            'unit_price' => 100,
+        ])->assertOk()->json('delivery_id');
+
+        $paymentId = $this->postJson("/tpsp/production-orders/deliveries/{$deliveryId}/payments", [
+            'amount' => 200,
+            'method' => 'Efectivo',
+        ])->assertStatus(201)->json('payment.id');
+
+        $this->postJson("/tpsp/production-orders/deliveries/{$deliveryId}/payments", [
+            'amount' => 100,
+            'method' => 'Transferencia',
+        ])->assertStatus(201);
+
+        // Se corrige el primer abono: el acumulado queda en 350.
+        $updated = $this->putJson("/tpsp/production-orders/deliveries/{$deliveryId}/payments/{$paymentId}", [
+            'amount' => 250,
+            'method' => 'Tarjeta',
+            'payment_date' => '2026-02-01',
+            'notes' => 'Corrección de monto',
+        ]);
+
+        $updated->assertOk();
+        $this->assertEquals(350, (float) $updated->json('amount_paid'));
+        $this->assertEquals(150, (float) $updated->json('balance'));
+
+        $this->assertDatabaseHas('tpsp_delivery_payments', [
+            'id' => $paymentId,
+            'amount' => 250,
+            'method' => 'Tarjeta',
+            'notes' => 'Corrección de monto',
+        ]);
+        $this->assertDatabaseHas('tpsp_inventory_movements', [
+            'id' => $deliveryId,
+            'amount_paid' => 350,
+        ]);
+
+        // No se puede editar por encima del saldo de la entrega.
+        $this->putJson("/tpsp/production-orders/deliveries/{$deliveryId}/payments/{$paymentId}", [
+            'amount' => 450,
+        ])->assertStatus(422);
+
+        $summary = $this->getJson("/tpsp/production-orders/{$order->id}/summary");
+        $summary->assertOk();
+        $this->assertEquals(350, (float) $summary->json('totals.total_paid'));
+        $this->assertEquals(150, (float) $summary->json('totals.balance'));
+    }
 }

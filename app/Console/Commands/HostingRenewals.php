@@ -4,8 +4,10 @@ namespace App\Console\Commands;
 
 use App\Mail\HostingRenewalsDigest;
 use App\Models\HostingClient;
+use App\Services\HostingRenewalNotifier;
 use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -20,15 +22,19 @@ use Throwable;
  * El comando sólo avisa: no suspende ni cambia estados. Suspender un hosting
  * es una decisión comercial, no una tarea programada.
  *
+ * El aviso sale por dos lados: el correo diario (a `ops.email`) y la campana
+ * del panel (`HostingRenewalNotifier`), que sí es de una sola vez por hosting
+ * y por vencimiento.
+ *
  * Se ejecuta a diario desde `routes/console.php`.
  */
 class HostingRenewals extends Command
 {
     protected $signature = 'hosting:renewals
         {--days= : Días hacia adelante que se consideran "por vencer" (por defecto config ops.hosting_renewals_days)}
-        {--dry-run : Sólo lista en consola, sin enviar correo}';
+        {--dry-run : Sólo lista en consola, sin enviar correo ni avisar en la campana}';
 
-    protected $description = 'Avisa por correo de los hostings internos vencidos y por vencer.';
+    protected $description = 'Avisa por correo y en la campana de los hostings internos vencidos y por vencer.';
 
     public function handle(): int
     {
@@ -37,18 +43,16 @@ class HostingRenewals extends Command
 
         // Sólo servicios internos (los que se cobran) y activos: un hosting
         // externo es un registro y uno suspendido ya se decidió.
-        $overdue = HostingClient::query()
+        $overdueHostings = HostingClient::query()
             ->with('client:id,name')
             ->where('hosting_type', 'Interno')
             ->where('status', 'Activo')
             ->whereNotNull('next_payment_date')
             ->where('next_payment_date', '<', $today->toDateString())
             ->orderBy('next_payment_date')
-            ->get()
-            ->map(fn (HostingClient $hosting): array => $this->fila($hosting, $today))
-            ->all();
+            ->get();
 
-        $upcoming = HostingClient::query()
+        $upcomingHostings = HostingClient::query()
             ->with('client:id,name')
             ->where('hosting_type', 'Interno')
             ->where('status', 'Activo')
@@ -58,9 +62,12 @@ class HostingRenewals extends Command
                 $today->copy()->addDays($days)->toDateString(),
             ])
             ->orderBy('next_payment_date')
-            ->get()
-            ->map(fn (HostingClient $hosting): array => $this->fila($hosting, $today))
-            ->all();
+            ->get();
+
+        // Se conservan los modelos (no sólo las filas) porque la campana los
+        // necesita para armar el aviso; las filas son para la consola y el correo.
+        $overdue = $overdueHostings->map(fn (HostingClient $hosting): array => $this->fila($hosting, $today))->all();
+        $upcoming = $upcomingHostings->map(fn (HostingClient $hosting): array => $this->fila($hosting, $today))->all();
 
         $this->info(sprintf(
             '%d vencido(s) y %d por vencer en los próximos %d día(s).',
@@ -89,14 +96,44 @@ class HostingRenewals extends Command
         );
 
         if ($this->option('dry-run')) {
-            $this->comment('Dry-run: no se envía correo.');
+            $this->comment('Dry-run: no se envía correo ni se avisa en la campana.');
 
             return self::SUCCESS;
         }
 
+        $this->avisarCampana($overdueHostings, $upcomingHostings);
+
         $this->notify($overdue, $upcoming, $days);
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Campana del navbar: un aviso por hosting y por motivo.
+     *
+     * `HostingRenewalNotifier` se salta los avisos que ya existen para ese
+     * vencimiento (si no, la campana tendría el mismo aviso cada mañana), así
+     * que aquí sólo se cuenta lo creado para dejarlo en la salida del comando.
+     *
+     * @param  Collection<int, HostingClient>  $overdue
+     * @param  Collection<int, HostingClient>  $upcoming
+     */
+    private function avisarCampana(Collection $overdue, Collection $upcoming): void
+    {
+        $notifier = app(HostingRenewalNotifier::class);
+        $creados = 0;
+
+        foreach ($overdue as $hosting) {
+            $creados += $notifier->overdue($hosting) ? 1 : 0;
+        }
+
+        foreach ($upcoming as $hosting) {
+            $creados += $notifier->dueSoon($hosting) ? 1 : 0;
+        }
+
+        $this->info($creados > 0
+            ? sprintf('%d aviso(s) nuevo(s) en la campana.', $creados)
+            : 'La campana no tiene avisos nuevos.');
     }
 
     /**

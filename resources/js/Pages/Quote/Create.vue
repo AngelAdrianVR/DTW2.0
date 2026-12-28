@@ -32,7 +32,9 @@ const form = useForm({
     show_bank_info: false,
     bank_account_id: props.bankAccounts[0]?.id ?? null,
     show_tax_breakdown: false,
-    show_item_quantities: true,
+    // Las cotizaciones nuevas nacen con un solo precio por servicio: el
+    // interruptor «Cantidad y P. unitario» se enciende a mano si se requiere.
+    show_item_quantities: false,
     needs_invoice: false,
     pricing_mode: 'global',
     items: [newQuoteItemRow()],
@@ -118,7 +120,7 @@ const submit = () => {
                                     </span>
                                     <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-white">
                                         <QuotePreview :data="previewData" :client="selectedClient" quoteId="XXXX"
-                                            :createdAt="today" :currency="previewCurrency" />
+                                            :createdAt="today" :currency="previewCurrency" preview />
                                     </div>
                                 </div>
                                 <p class="mt-3 shrink-0 px-1 text-[11px] leading-relaxed text-gray-400">

@@ -314,9 +314,20 @@ Route::middleware([
     Route::get('production-orders/{order}/summary', [TpspProductionOrderController::class, 'summary'])
         ->name('production-orders.summary');
 
-    // Abonos por entrega: se pueden registrar varios y eliminar si hubo un error.
+    // Entregas ya registradas: se pueden corregir o eliminar desde la bitácora
+    // del modal "Gestionar orden" (recalcula stock, totales y estado).
+    Route::put('production-orders/deliveries/{delivery}', [TpspProductionOrderController::class, 'updateDelivery'])
+        ->name('production-orders.deliveries.update');
+
+    Route::delete('production-orders/deliveries/{delivery}', [TpspProductionOrderController::class, 'destroyDelivery'])
+        ->name('production-orders.deliveries.destroy');
+
+    // Abonos por entrega: se pueden registrar varios, editar o eliminar si hubo un error.
     Route::post('production-orders/deliveries/{delivery}/payments', [TpspProductionOrderController::class, 'storePayment'])
         ->name('production-orders.payments.store');
+
+    Route::put('production-orders/deliveries/{delivery}/payments/{payment}', [TpspProductionOrderController::class, 'updatePayment'])
+        ->name('production-orders.payments.update');
 
     Route::delete('production-orders/deliveries/{delivery}/payments/{payment}', [TpspProductionOrderController::class, 'destroyPayment'])
         ->name('production-orders.payments.destroy');
