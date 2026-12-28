@@ -10,7 +10,7 @@ import { useToast } from 'primevue/usetoast';
 import { useConfirm } from 'primevue/useconfirm';
 import ProgressBar from 'primevue/progressbar';
 import Menu from 'primevue/menu';
-import Select from 'primevue/select';
+import MultiSelect from 'primevue/multiselect';
 import InputText from 'primevue/inputtext';
 import IconField from 'primevue/iconfield';
 import InputIcon from 'primevue/inputicon';
@@ -36,10 +36,16 @@ const editingOrderData = ref(null);
 const rowMenu = ref(null);
 const rowMenuItems = ref([]);
 
-// --- Filtros de la tabla (estado, cobro y producto) ---
+// --- Filtros de la tabla (estados, cobro y producto) ---
+// Ambos filtros aceptan varios valores a la vez. De fábrica solo se listan las
+// órdenes activas: las canceladas y las completadas ya pagadas quedan fuera
+// hasta que se activan en su filtro correspondiente.
+const DEFAULT_STATUSES = ['Pendiente', 'En Progreso', 'Completado'];
+const DEFAULT_PAYMENTS = ['unpaid', 'partial', 'nosale'];
+
 const searchTerm = ref('');
-const statusFilter = ref(null);
-const paymentFilter = ref(null);
+const statusFilter = ref([...DEFAULT_STATUSES]);
+const paymentFilter = ref([...DEFAULT_PAYMENTS]);
 
 const statusOptions = [
     { label: 'Pendiente', value: 'Pendiente' },
@@ -54,6 +60,8 @@ const paymentFilterOptions = [
     { label: 'Sin pago', value: 'unpaid' },
     { label: 'Sin venta', value: 'nosale' },
 ];
+
+const isSelected = (list, value) => (list ?? []).includes(value);
 
 const fetchOrders = async () => {
     loading.value = true;
@@ -97,6 +105,26 @@ const getDeliveryProgress = (delivered, requested) => {
 };
 
 /**
+ * Entregas: mientras haya unidades pendientes por entregar se pinta en violeta;
+ * solo cuando ya se entregó todo lo solicitado pasa a verde.
+ */
+const isDeliveryComplete = (order) => {
+    const requested = Number(order?.quantity_requested) || 0;
+    const delivered = Number(order?.quantity_delivered) || 0;
+
+    return requested > 0 && delivered >= requested;
+};
+
+const getDeliveryLabelClass = (order) => (isDeliveryComplete(order)
+    ? 'text-emerald-600 dark:text-emerald-400'
+    : 'text-violet-600 dark:text-violet-400');
+
+const getDeliveryBarClass = (order) => [
+    'custom-progress delivery flex-1 h-1.5',
+    { 'delivery-complete': isDeliveryComplete(order) },
+];
+
+/**
  * Estado de la orden: gris / azul / verde / rojo.
  * Se deja el ámbar fuera a propósito para que quede reservado al cobro parcial.
  */
@@ -122,15 +150,7 @@ const PAYMENT_TAG_CLASSES = {
     nosale: '!bg-zinc-100 !text-zinc-500 !border !border-zinc-300 dark:!bg-zinc-800 dark:!text-zinc-400 dark:!border-zinc-600',
 };
 
-const PAYMENT_CHIP_CLASSES = {
-    paid: 'bg-purple-100 text-purple-800 dark:bg-purple-500/20 dark:text-purple-200',
-    partial: 'bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200',
-    unpaid: 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200',
-    nosale: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300',
-};
-
 const getPaymentTagClass = (key) => PAYMENT_TAG_CLASSES[key] || PAYMENT_TAG_CLASSES.nosale;
-const getPaymentChipClass = (key) => PAYMENT_CHIP_CLASSES[key] || PAYMENT_CHIP_CLASSES.nosale;
 
 const getOrderTotal = (order) => Math.round((parseFloat(order.total_price_sum) || 0) * 100) / 100;
 const getOrderPaid = (order) => Math.round((parseFloat(order.amount_paid_sum) || 0) * 100) / 100;
@@ -146,12 +166,22 @@ const getOrderPaymentInfo = (order) => {
 };
 
 // --- Lista filtrada (se usa en la tabla y en las tarjetas móviles) ---
+// Reglas de visibilidad:
+//  · Las canceladas solo se listan si "Cancelado" está activo en el filtro.
+//  · Las completadas y ya pagadas solo se listan si "Pagada" está activo.
+//  · El resto se acota por los estados y cobros activos (varios a la vez).
+//  · Si un filtro se queda sin valores activos, no acota nada.
 const filteredOrders = computed(() => {
     const term = searchTerm.value.trim().toLowerCase();
 
     return orders.value.filter((order) => {
-        if (statusFilter.value && order.status !== statusFilter.value) return false;
-        if (paymentFilter.value && getOrderPaymentInfo(order).key !== paymentFilter.value) return false;
+        const paymentKey = getOrderPaymentInfo(order).key;
+
+        if (order.status === 'Cancelado' && !isSelected(statusFilter.value, 'Cancelado')) return false;
+        if (order.status === 'Completado' && paymentKey === 'paid' && !isSelected(paymentFilter.value, 'paid')) return false;
+
+        if (statusFilter.value?.length && !statusFilter.value.includes(order.status)) return false;
+        if (paymentFilter.value?.length && !paymentFilter.value.includes(paymentKey)) return false;
 
         if (!term) return true;
 
@@ -168,7 +198,14 @@ const filteredOrders = computed(() => {
     });
 });
 
-const hasFilters = computed(() => Boolean(statusFilter.value || paymentFilter.value || searchTerm.value.trim()));
+const sameSelection = (a = [], b = []) => a.length === b.length && a.every((item) => b.includes(item));
+
+// ¿El usuario movió algo respecto a la vista por defecto (órdenes activas)?
+const hasFilters = computed(() => Boolean(
+    searchTerm.value.trim()
+    || !sameSelection(statusFilter.value, DEFAULT_STATUSES)
+    || !sameSelection(paymentFilter.value, DEFAULT_PAYMENTS)
+));
 
 // La tabla pagina en cliente: al cambiar un filtro volvemos a la primera página
 // para no dejar al usuario en una página vacía.
@@ -177,10 +214,18 @@ watch([searchTerm, statusFilter, paymentFilter], () => {
     tableFirst.value = 0;
 });
 
+// "Limpiar" regresa a la vista por defecto (órdenes activas, sin búsqueda).
 const clearFilters = () => {
     searchTerm.value = '';
-    statusFilter.value = null;
-    paymentFilter.value = null;
+    statusFilter.value = [...DEFAULT_STATUSES];
+    paymentFilter.value = [...DEFAULT_PAYMENTS];
+};
+
+// Muestra todo, incluidas canceladas y completadas pagadas.
+const showAllOrders = () => {
+    searchTerm.value = '';
+    statusFilter.value = statusOptions.map((option) => option.value);
+    paymentFilter.value = paymentFilterOptions.map((option) => option.value);
 };
 
 const confirmDeleteOrder = (order) => {
@@ -299,10 +344,10 @@ onMounted(fetchOrders);
         <Toast />
         <ConfirmDialog :pt="{ root: { class: 'dark:bg-zinc-900 rounded-3xl overflow-hidden shadow-2xl border-0 mx-3 sm:mx-0' }, header: { class: 'bg-white dark:bg-zinc-900 pb-0' }, content: { class: 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300' }, footer: { class: 'bg-white dark:bg-zinc-900 pt-0 flex gap-2 justify-end' } }" />
 
-        <!-- Encabezado: filtros + botón Nueva Orden -->
+        <!-- Encabezado: búsqueda, filtros compactos y botón Nueva Orden -->
         <div class="tpsp-order-filters mb-4 rounded-3xl border border-zinc-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3 sm:p-4 shadow-sm">
             <div class="flex flex-col gap-3 lg:flex-row lg:items-center">
-                <IconField class="flex-1 min-w-0">
+                <IconField class="min-w-0 flex-1 lg:min-w-[14rem]">
                     <InputIcon class="pi pi-search" />
                     <InputText
                         v-model="searchTerm"
@@ -312,31 +357,38 @@ onMounted(fetchOrders);
                     />
                 </IconField>
 
-                <div class="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-2">
-                    <Select
-                        v-model="statusFilter"
-                        :options="statusOptions"
-                        optionLabel="label"
-                        optionValue="value"
-                        placeholder="Todos los estados"
-                        showClear
-                        class="w-full sm:w-48"
-                        aria-label="Filtrar por estado"
-                    />
+                <!-- Filtros múltiples (varios estados y cobros a la vez) a la derecha del buscador -->
+                <div class="flex flex-wrap items-center gap-2 lg:justify-end">
+                    <div class="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-none">
+                        <span class="shrink-0 text-[0.65rem] font-bold uppercase tracking-wider text-zinc-400">Estado</span>
+                        <MultiSelect
+                            v-model="statusFilter"
+                            :options="statusOptions"
+                            optionLabel="label"
+                            optionValue="value"
+                            :maxSelectedLabels="1"
+                            selectedItemsLabel="{0} seleccionados"
+                            placeholder="Todos"
+                            class="min-w-0 flex-1 sm:w-40 sm:flex-none"
+                            aria-label="Filtrar por estado"
+                        />
+                    </div>
 
-                    <Select
-                        v-model="paymentFilter"
-                        :options="paymentFilterOptions"
-                        optionLabel="label"
-                        optionValue="value"
-                        placeholder="Todos los cobros"
-                        showClear
-                        class="w-full sm:w-48"
-                        aria-label="Filtrar por estado de cobro"
-                    />
-                </div>
+                    <div class="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-none">
+                        <span class="shrink-0 text-[0.65rem] font-bold uppercase tracking-wider text-zinc-400">Cobro</span>
+                        <MultiSelect
+                            v-model="paymentFilter"
+                            :options="paymentFilterOptions"
+                            optionLabel="label"
+                            optionValue="value"
+                            :maxSelectedLabels="1"
+                            selectedItemsLabel="{0} seleccionados"
+                            placeholder="Todos"
+                            class="min-w-0 flex-1 sm:w-40 sm:flex-none"
+                            aria-label="Filtrar por estado de cobro"
+                        />
+                    </div>
 
-                <div class="flex items-center gap-2 sm:justify-end">
                     <Button
                         v-if="hasFilters"
                         label="Limpiar"
@@ -347,9 +399,11 @@ onMounted(fetchOrders);
                         class="!rounded-xl !text-xs"
                         @click="clearFilters"
                     />
+
                     <span class="hidden xl:inline text-xs text-zinc-400 dark:text-zinc-500 whitespace-nowrap">
                         {{ filteredOrders.length }} de {{ orders.length }}
                     </span>
+
                     <Button
                         label="Nueva Orden"
                         icon="pi pi-plus"
@@ -357,21 +411,6 @@ onMounted(fetchOrders);
                         class="!rounded-xl !text-[var(--primary-text-color)]"
                     />
                 </div>
-            </div>
-
-            <!-- Chips de filtros activos -->
-            <div v-if="hasFilters" class="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-zinc-100 dark:border-zinc-800">
-                <span class="text-[0.65rem] font-bold uppercase tracking-wider text-zinc-400">Filtros</span>
-                <span v-if="searchTerm.trim()" class="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 px-2.5 py-1 text-[0.7rem] text-zinc-600 dark:text-zinc-300">
-                    <i class="pi pi-search text-[0.6rem]"></i>{{ searchTerm.trim() }}
-                </span>
-                <span v-if="statusFilter" class="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 px-2.5 py-1 text-[0.7rem] text-zinc-600 dark:text-zinc-300">
-                    <i class="pi pi-tag text-[0.6rem]"></i>{{ statusFilter }}
-                </span>
-                <span v-if="paymentFilter" class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[0.7rem] font-medium" :class="getPaymentChipClass(paymentFilter)">
-                    <i class="pi pi-wallet text-[0.6rem]"></i>{{ paymentFilterOptions.find(o => o.value === paymentFilter)?.label }}
-                </span>
-                <span class="ml-auto text-[0.7rem] text-zinc-400">{{ filteredOrders.length }} resultado(s)</span>
             </div>
         </div>
 
@@ -421,8 +460,8 @@ onMounted(fetchOrders);
                                 <span class="text-xs font-medium text-zinc-600 dark:text-zinc-300 w-8 text-right">{{ slotProps.data.quantity_produced }}</span>
                             </div>
                             <div class="flex items-center gap-2">
-                                <span class="text-[0.65rem] uppercase tracking-wider font-bold text-emerald-600 dark:text-emerald-400 w-12">Entr.</span>
-                                <ProgressBar :value="getDeliveryProgress(slotProps.data.quantity_delivered, slotProps.data.quantity_requested)" class="custom-progress delivery flex-1 h-1.5" :showValue="false" />
+                                <span class="text-[0.65rem] uppercase tracking-wider font-bold w-12" :class="getDeliveryLabelClass(slotProps.data)">Entr.</span>
+                                <ProgressBar :value="getDeliveryProgress(slotProps.data.quantity_delivered, slotProps.data.quantity_requested)" :class="getDeliveryBarClass(slotProps.data)" :showValue="false" />
                                 <span class="text-xs font-medium text-zinc-600 dark:text-zinc-300 w-8 text-right">{{ slotProps.data.quantity_delivered || 0 }}</span>
                             </div>
                         </div>
@@ -478,17 +517,17 @@ onMounted(fetchOrders);
                 <template #empty>
                     <div class="text-center p-8 text-zinc-500 flex flex-col items-center gap-2">
                         <i class="pi pi-inbox text-3xl"></i>
-                        <span v-if="hasFilters">No hay órdenes que coincidan con los filtros.</span>
-                        <span v-else>No hay órdenes de producción registradas.</span>
+                        <span v-if="orders.length === 0">No hay órdenes de producción registradas.</span>
+                        <span v-else>Ninguna orden coincide con los filtros seleccionados.</span>
                         <Button
-                            v-if="hasFilters"
-                            label="Limpiar filtros"
-                            icon="pi pi-filter-slash"
+                            v-if="orders.length > 0"
+                            label="Ver todas las órdenes"
+                            icon="pi pi-eye"
                             severity="secondary"
                             outlined
                             size="small"
                             class="!rounded-xl !mt-2"
-                            @click="clearFilters"
+                            @click="showAllOrders"
                         />
                     </div>
                 </template>
@@ -503,16 +542,16 @@ onMounted(fetchOrders);
             </div>
             <div v-else-if="filteredOrders.length === 0" class="text-center p-8 text-zinc-400 flex flex-col items-center gap-2">
                 <i class="pi pi-inbox text-3xl"></i>
-                <p>{{ hasFilters ? 'No hay órdenes que coincidan con los filtros.' : 'No se encontraron órdenes.' }}</p>
+                <p>{{ orders.length === 0 ? 'No hay órdenes de producción registradas.' : 'Ninguna orden coincide con los filtros seleccionados.' }}</p>
                 <Button
-                    v-if="hasFilters"
-                    label="Limpiar filtros"
-                    icon="pi pi-filter-slash"
+                    v-if="orders.length > 0"
+                    label="Ver todas las órdenes"
+                    icon="pi pi-eye"
                     severity="secondary"
                     outlined
                     size="small"
                     class="!rounded-xl !mt-1"
-                    @click="clearFilters"
+                    @click="showAllOrders"
                 />
             </div>
             <div v-else class="flex flex-col gap-4">
@@ -537,8 +576,8 @@ onMounted(fetchOrders);
                             <span class="text-xs font-bold w-6 text-right">{{ order.quantity_produced }}</span>
                         </div>
                         <div class="flex items-center gap-2 mt-1.5">
-                            <span class="text-[0.65rem] font-bold text-emerald-600 w-10">ENTR</span>
-                            <ProgressBar :value="getDeliveryProgress(order.quantity_delivered, order.quantity_requested)" class="custom-progress delivery flex-1 h-1.5" :showValue="false" />
+                            <span class="text-[0.65rem] font-bold w-10" :class="getDeliveryLabelClass(order)">ENTR</span>
+                            <ProgressBar :value="getDeliveryProgress(order.quantity_delivered, order.quantity_requested)" :class="getDeliveryBarClass(order)" :showValue="false" />
                             <span class="text-xs font-bold w-6 text-right">{{ order.quantity_delivered || 0 }}</span>
                         </div>
                     </div>
@@ -629,7 +668,12 @@ onMounted(fetchOrders);
     border-radius: 9999px;
 }
 
+/* Entrega pendiente: violeta. Pasa a verde solo cuando ya no falta nada por entregar */
 :deep(.custom-progress.delivery .p-progressbar-value) {
+    background: #8b5cf6;
+}
+
+:deep(.custom-progress.delivery.delivery-complete .p-progressbar-value) {
     background: #10b981;
 }
 </style>
@@ -692,8 +736,10 @@ html.dark .tpsp-order-filters .p-inputtext:enabled:focus {
     box-shadow: 0 0 0 3px rgba(250, 250, 250, 0.08);
 }
 
-.tpsp-order-filters .p-select {
+/* --- MultiSelect de filtros (estado / cobro): misma altura y radio que el buscador --- */
+.tpsp-order-filters .p-multiselect {
     height: 2.75rem;
+    align-items: center;
     border-radius: 0.75rem;
     border: 1px solid #e4e4e7;
     background: #ffffff;
@@ -701,52 +747,58 @@ html.dark .tpsp-order-filters .p-inputtext:enabled:focus {
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-html.dark .tpsp-order-filters .p-select {
+html.dark .tpsp-order-filters .p-multiselect {
     border-color: #3f3f46;
     background: #09090b;
 }
 
-.tpsp-order-filters .p-select .p-select-label {
-    display: flex;
-    align-items: center;
-    padding: 0 0.75rem;
-    font-size: 0.875rem;
-    color: #18181b;
-}
-
-html.dark .tpsp-order-filters .p-select .p-select-label {
-    color: #fafafa;
-}
-
-.tpsp-order-filters .p-select .p-select-label.p-placeholder {
-    color: #a1a1aa;
-}
-
-html.dark .tpsp-order-filters .p-select .p-select-label.p-placeholder {
-    color: #71717a;
-}
-
-.tpsp-order-filters .p-select .p-select-dropdown {
-    width: 2.25rem;
-    color: #a1a1aa;
-}
-
-.tpsp-order-filters .p-select:not(.p-disabled):hover {
+.tpsp-order-filters .p-multiselect:not(.p-disabled):hover {
     border-color: #d4d4d8;
 }
 
-html.dark .tpsp-order-filters .p-select:not(.p-disabled):hover {
+html.dark .tpsp-order-filters .p-multiselect:not(.p-disabled):hover {
     border-color: #52525b;
 }
 
-.tpsp-order-filters .p-select:not(.p-disabled).p-focus {
+.tpsp-order-filters .p-multiselect:not(.p-disabled).p-focus {
     border-color: #a1a1aa;
     box-shadow: 0 0 0 3px rgba(24, 24, 27, 0.08);
 }
 
-html.dark .tpsp-order-filters .p-select:not(.p-disabled).p-focus {
+html.dark .tpsp-order-filters .p-multiselect:not(.p-disabled).p-focus {
     border-color: #71717a;
     box-shadow: 0 0 0 3px rgba(250, 250, 250, 0.08);
+}
+
+/* El texto se recorta con elipsis (lo hace PrimeVue); solo ajustamos tamaño y padding */
+.tpsp-order-filters .p-multiselect .p-multiselect-label {
+    padding: 0 0.5rem;
+    font-size: 0.8rem;
+    line-height: 1.1rem;
+    color: #18181b;
+}
+
+html.dark .tpsp-order-filters .p-multiselect .p-multiselect-label {
+    color: #fafafa;
+}
+
+.tpsp-order-filters .p-multiselect .p-multiselect-label.p-placeholder {
+    color: #a1a1aa;
+}
+
+html.dark .tpsp-order-filters .p-multiselect .p-multiselect-label.p-placeholder {
+    color: #71717a;
+}
+
+/* Flecha compacta para que quepa más texto en el mismo ancho */
+.tpsp-order-filters .p-multiselect .p-multiselect-dropdown {
+    width: 2rem;
+    color: #a1a1aa;
+}
+
+.tpsp-order-filters .p-multiselect .p-multiselect-dropdown .p-icon {
+    width: 0.8rem;
+    height: 0.8rem;
 }
 
 /* --- Tabla estilo Apple --- */

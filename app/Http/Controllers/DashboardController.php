@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Admin\VisitAnalyticsController;
 use App\Models\Client;
 use App\Models\ClientPayment;
 use App\Models\HostingClient;
@@ -17,7 +18,7 @@ use Inertia\Inertia;
 
 class DashboardController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
         // --- KPI de Cotizaciones ---
         $quoteStatusCounts = Quote::query()
@@ -220,7 +221,19 @@ class DashboardController extends Controller
             ],
         ];
 
+        // El dashboard puede mostrar dos vistas: el resumen (por defecto) o las
+        // métricas de visitas del sitio público. Las métricas reutilizan el
+        // mismo payload que /admin/visits y solo se calculan cuando la pestaña
+        // está activa y el usuario es administrador.
+        $activeTab = $request->query('tab') === 'visits' && $request->user()?->isAdmin()
+            ? 'visits'
+            : 'dashboard';
+
         return Inertia::render('Dashboard/Index', [
+            'activeTab' => $activeTab,
+            'visits' => $activeTab === 'visits'
+                ? app(VisitAnalyticsController::class)->payload($request)
+                : null,
             'kpis' => [
                 'quotes' => [
                     'total' => array_sum($quoteStatusCounts),

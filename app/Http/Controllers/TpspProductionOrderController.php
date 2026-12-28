@@ -733,4 +733,236 @@ class TpspProductionOrderController extends Controller
             'balance' => round((float) $movement->total_price - $newPaid, 2),
         ]);
     }
+
+    /**
+     * Edita un abono ya capturado (monto, fecha, método o nota) y recalcula
+     * lo pagado de la entrega sin permitir pasarse del total.
+     */
+    public function updatePayment(Request $request, $deliveryId, $paymentId)
+    {
+        $validated = $request->validate([
+            'amount' => 'required|numeric|min:0.01',
+            'payment_date' => 'nullable|date',
+            'method' => 'nullable|string|max:60',
+            'notes' => 'nullable|string|max:500',
+        ]);
+
+        $movement = tpspInventoryMovement::findOrFail($deliveryId);
+
+        if ($movement->type !== 'Venta') {
+            return response()->json(['message' => 'Solo se pueden editar abonos sobre entregas.'], 422);
+        }
+
+        $payment = tpspDeliveryPayment::where('tpsp_inventory_movement_id', $movement->id)
+            ->findOrFail($paymentId);
+
+        $total = round((float) $movement->total_price, 2);
+        $amount = round((float) $validated['amount'], 2);
+
+        // Otros abonos de la bitácora + abonos heredados (capturados antes de
+        // que existiera la bitácora), que no se editan desde aquí.
+        $otherPayments = round((float) $movement->payments()->where('id', '!=', $payment->id)->sum('amount'), 2);
+        $legacyPaid = max(0, round((float) $movement->amount_paid - (float) $movement->payments()->sum('amount'), 2));
+        $newPaid = round($legacyPaid + $otherPayments + $amount, 2);
+        $available = max(0, round($total - $legacyPaid - $otherPayments, 2));
+
+        if ($amount > $available + 0.009) {
+            return response()->json([
+                'message' => 'El abono ($'.number_format($amount, 2).') excede el saldo pendiente ($'.number_format($available, 2).').',
+            ], 422);
+        }
+
+        try {
+            DB::beginTransaction();
+
+            $payment->update([
+                'amount' => $amount,
+                'payment_date' => $validated['payment_date']
+                    ?? optional($payment->payment_date)->toDateString()
+                    ?? now()->toDateString(),
+                'method' => $validated['method'] ?? null,
+                'notes' => $validated['notes'] ?? null,
+            ]);
+
+            $movement->update([
+                'amount_paid' => $newPaid,
+                'payment_date' => $movement->payments()->max('payment_date'),
+            ]);
+
+            DB::commit();
+        } catch (\Exception $e) {
+            DB::rollBack();
+
+            return response()->json(['message' => 'Error al actualizar el abono: '.$e->getMessage()], 500);
+        }
+
+        return response()->json([
+            'payment' => [
+                'id' => $payment->id,
+                'amount' => $amount,
+                'payment_date' => optional($payment->payment_date)->toDateString(),
+                'method' => $payment->method,
+                'notes' => $payment->notes,
+            ],
+            'amount_paid' => $newPaid,
+            'balance' => round($total - $newPaid, 2),
+        ]);
+    }
+
+    /**
+     * Edita una entrega ya registrada (cantidad, precio unitario y fecha).
+     *
+     * Recalcula el stock del kit (la entrega lo había descontado), el total de
+     * la venta y lo entregado de la orden. Si la orden estaba Completada y la
+     * corrección deja entregas pendientes, regresa a En Progreso.
+     */
+    public function updateDelivery(Request $request, $deliveryId)
+    {
+        $validated = $request->validate([
+            'quantity' => 'required|integer|min:1',
+            'unit_price' => 'required|numeric|min:0',
+            'delivery_date' => 'nullable|date',
+        ]);
+
+        $movement = tpspInventoryMovement::findOrFail($deliveryId);
+
+        if ($movement->type !== 'Venta' || $movement->reference_type !== TpspProductionOrder::class) {
+            return response()->json(['message' => 'Solo se pueden editar entregas de órdenes de producción.'], 422);
+        }
+
+        $order = TpspProductionOrder::find($movement->reference_id);
+
+        if (! $order) {
+            return response()->json(['message' => 'No se encontró la orden de la entrega.'], 404);
+        }
+
+        $oldQty = abs((int) $movement->quantity);
+        $newQty = (int) $validated['quantity'];
+        $newUnitPrice = round((float) $validated['unit_price'], 2);
+        $newTotal = round($newQty * $newUnitPrice, 2);
+        $deliveredOthers = max(0, (int) ($order->quantity_delivered ?? 0) - $oldQty);
+
+        if ($deliveredOthers + $newQty > (int) $order->quantity_produced) {
+            return response()->json([
+                'message' => 'No puedes entregar más de lo producido ('.(int) $order->quantity_produced.' unidades).',
+            ], 422);
+        }
+
+        $paid = round((float) $movement->amount_paid, 2);
+
+        if ($newTotal + 0.009 < $paid) {
+            return response()->json([
+                'message' => 'El total de la entrega ($'.number_format($newTotal, 2).') no puede quedar por debajo de lo ya abonado ($'.number_format($paid, 2).').',
+            ], 422);
+        }
+
+        try {
+            DB::beginTransaction();
+
+            // La entrega descontó el kit del inventario: se ajusta la diferencia.
+            $product = tpspProduct::find($order->product_id);
+            if ($product) {
+                $product->increment('stock', $oldQty - $newQty);
+            }
+
+            $attributes = [
+                'quantity' => -$newQty,
+                'unit_price' => $newUnitPrice,
+                'total_price' => $newTotal,
+                'notes' => 'Entrega de '.$newQty.' unidades. Orden: '.$order->order_number,
+            ];
+
+            if (! empty($validated['delivery_date'])) {
+                $attributes['created_at'] = $validated['delivery_date'];
+            }
+
+            $movement->update($attributes);
+
+            $order->quantity_delivered = $deliveredOthers + $newQty;
+            $this->syncOrderStatus($order);
+            $order->save();
+
+            DB::commit();
+        } catch (\Exception $e) {
+            DB::rollBack();
+
+            return response()->json(['message' => 'Error al actualizar la entrega: '.$e->getMessage()], 500);
+        }
+
+        return response()->json([
+            'message' => 'Entrega actualizada.',
+            'delivery_id' => $movement->id,
+            'total_price' => $newTotal,
+            'balance' => round($newTotal - $paid, 2),
+        ]);
+    }
+
+    /**
+     * Elimina una entrega capturada por error. Regresa las unidades al stock
+     * del kit, borra sus abonos y recalcula lo entregado y el estado.
+     */
+    public function destroyDelivery($deliveryId)
+    {
+        $movement = tpspInventoryMovement::findOrFail($deliveryId);
+
+        if ($movement->type !== 'Venta' || $movement->reference_type !== TpspProductionOrder::class) {
+            return response()->json(['message' => 'Solo se pueden eliminar entregas de órdenes de producción.'], 422);
+        }
+
+        $order = TpspProductionOrder::find($movement->reference_id);
+
+        if (! $order) {
+            return response()->json(['message' => 'No se encontró la orden de la entrega.'], 404);
+        }
+
+        try {
+            DB::beginTransaction();
+
+            $qty = abs((int) $movement->quantity);
+
+            $product = tpspProduct::find($order->product_id);
+            if ($product) {
+                $product->increment('stock', $qty);
+            }
+
+            // Los abonos de la entrega se van con ella (también hay cascada en FK).
+            $movement->payments()->delete();
+            $movement->delete();
+
+            $order->quantity_delivered = max(0, (int) ($order->quantity_delivered ?? 0) - $qty);
+            $this->syncOrderStatus($order);
+            $order->save();
+
+            DB::commit();
+        } catch (\Exception $e) {
+            DB::rollBack();
+
+            return response()->json(['message' => 'Error al eliminar la entrega: '.$e->getMessage()], 500);
+        }
+
+        return response()->json(['message' => 'Entrega eliminada.']);
+    }
+
+    /**
+     * Recalcula el estado de la orden según lo producido y lo entregado.
+     * Nunca toca las órdenes canceladas.
+     */
+    private function syncOrderStatus(TpspProductionOrder $order): void
+    {
+        if ($order->status === 'Cancelado') {
+            return;
+        }
+
+        $requested = (int) $order->quantity_requested;
+        $produced = (int) $order->quantity_produced;
+        $delivered = (int) ($order->quantity_delivered ?? 0);
+
+        if ($delivered >= $requested && $delivered > 0) {
+            $order->status = 'Completado';
+        } elseif ($delivered > 0 || $produced > 0) {
+            $order->status = 'En Progreso';
+        } else {
+            $order->status = 'Pendiente';
+        }
+    }
 }

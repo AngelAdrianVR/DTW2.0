@@ -21,13 +21,26 @@ class VisitAnalyticsController extends Controller
 
     public function index(Request $request)
     {
+        return Inertia::render('Admin/Visits/Index', $this->payload($request));
+    }
+
+    /**
+     * Props que alimentan el panel de métricas (`initial` y `filters`).
+     *
+     * Lo comparten la página de administración y la pestaña de métricas del
+     * dashboard, así ambas vistas parten del mismo periodo normalizado.
+     *
+     * @return array{initial: array<string, mixed>, filters: array<string, string>}
+     */
+    public function payload(Request $request): array
+    {
         $mode = $request->query('mode') === 'month' ? 'month' : 'week';
         $week = $this->normalizeWeek($request->query('week'));
         $month = $this->normalizeMonth($request->query('month'));
 
         [$start, $end] = $this->resolvePeriod($mode, $week, $month);
 
-        return Inertia::render('Admin/Visits/Index', [
+        return [
             'initial' => $this->metrics($start, $end, $mode),
             'filters' => [
                 'mode' => $mode,
@@ -36,7 +49,7 @@ class VisitAnalyticsController extends Controller
                 'current_week' => now()->format('o-\WW'),
                 'current_month' => now()->format('Y-m'),
             ],
-        ]);
+        ];
     }
 
     public function data(Request $request)

@@ -120,7 +120,7 @@ const submit = () => {
                                     </span>
                                     <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-white">
                                         <QuotePreview :data="previewData" :client="selectedClient" quoteId="XXXX"
-                                            :createdAt="today" :currency="previewCurrency" />
+                                            :createdAt="today" :currency="previewCurrency" preview />
                                     </div>
                                 </div>
                                 <p class="mt-3 shrink-0 px-1 text-[11px] leading-relaxed text-gray-400">
