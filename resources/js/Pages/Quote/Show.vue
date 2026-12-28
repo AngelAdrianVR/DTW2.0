@@ -105,6 +105,47 @@ const quotedItemsTotal = computed(() => itemsTotal(quoteItems.value));
 // --- HILO CON EL CLIENTE ---
 const conversation = computed(() => [...(props.quote.responses || [])].reverse());
 
+// Evidencia de la aceptación hecha por el cliente desde el link público:
+// última respuesta de tipo `accepted` (incluye IP, dispositivo y firma).
+const acceptedResponse = computed(
+    () => (props.quote.responses || []).find((response) => response.type === 'accepted') || null,
+);
+
+const acceptedDevice = computed(() => acceptedResponse.value?.device_info || null);
+
+const acceptedDeviceDetails = computed(() => {
+    const device = acceptedDevice.value;
+
+    if (!device) return [];
+
+    return [
+        { label: 'Tipo de dispositivo', value: device.type },
+        { label: 'Sistema operativo', value: device.os },
+        { label: 'Navegador', value: device.browser },
+        { label: 'Modelo', value: device.model },
+        { label: 'Plataforma', value: device.platform },
+        { label: 'Pantalla', value: device.screen },
+        { label: 'Idioma', value: device.language },
+        { label: 'Zona horaria', value: device.timezone },
+    ].filter((detail) => detail.value);
+});
+
+const formatDateTime = (value) => {
+    if (!value) return 'N/A';
+
+    const date = new Date(value);
+
+    return Number.isNaN(date.getTime())
+        ? 'N/A'
+        : date.toLocaleString('es-MX', {
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+          });
+};
+
 const responseTitle = (response) => {
     if (response.type === 'accepted') return 'Aceptó la cotización';
     if (response.type === 'rejected') return 'Rechazó la cotización';
@@ -850,6 +891,102 @@ const paidProgress = computed(() => {
                                 <p class="text-[9px] font-bold uppercase tracking-[0.12em] text-gray-400 dark:text-zinc-500">Sin respuesta</p>
                                 <p class="mt-0.5 text-sm font-extrabold text-gray-400 dark:text-zinc-500">Pendiente</p>
                             </div>
+                        </div>
+                    </section>
+
+                    <!-- Evidencia de aceptación: hora, IP, dispositivo y firma -->
+                    <section v-if="quote.accepted_at || acceptedResponse"
+                        class="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+                        <div class="flex items-start justify-between gap-3 border-b border-gray-100 px-4 py-3.5 dark:border-zinc-800 sm:px-5">
+                            <div class="flex items-center gap-2.5">
+                                <span class="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-[12px] text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                    <i class="pi pi-verified"></i>
+                                </span>
+                                <div class="min-w-0">
+                                    <h3 class="text-sm font-bold text-gray-900 dark:text-white">Evidencia de aceptación</h3>
+                                    <p class="mt-0.5 text-[11px] leading-snug text-gray-400 dark:text-zinc-500">
+                                        Quién aceptó, cuándo y desde qué dispositivo quedó registrado.
+                                    </p>
+                                </div>
+                            </div>
+                            <span v-if="acceptedResponse?.signature"
+                                class="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                Firmada
+                            </span>
+                        </div>
+
+                        <div class="space-y-3 p-4 sm:p-5">
+                            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div class="rounded-xl bg-gray-50/80 p-3.5 ring-1 ring-inset ring-gray-100 dark:bg-white/[0.03] dark:ring-white/10">
+                                    <p class="text-[9px] font-bold uppercase tracking-[0.12em] text-gray-400 dark:text-zinc-500">Fecha y hora</p>
+                                    <p class="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
+                                        {{ formatDateTime(quote.accepted_at || acceptedResponse.created_at) }}
+                                    </p>
+                                </div>
+                                <div class="rounded-xl bg-gray-50/80 p-3.5 ring-1 ring-inset ring-gray-100 dark:bg-white/[0.03] dark:ring-white/10">
+                                    <p class="text-[9px] font-bold uppercase tracking-[0.12em] text-gray-400 dark:text-zinc-500">Aceptó</p>
+                                    <p class="mt-1 truncate text-sm font-semibold text-gray-900 dark:text-white">
+                                        {{ acceptedResponse?.author_name || quote.client?.name || 'Cliente' }}
+                                    </p>
+                                    <p v-if="acceptedResponse?.author_email" class="truncate text-[10px] text-gray-400 dark:text-zinc-500">
+                                        {{ acceptedResponse.author_email }}
+                                    </p>
+                                </div>
+                                <div class="rounded-xl bg-gray-50/80 p-3.5 ring-1 ring-inset ring-gray-100 dark:bg-white/[0.03] dark:ring-white/10">
+                                    <p class="text-[9px] font-bold uppercase tracking-[0.12em] text-gray-400 dark:text-zinc-500">Dirección IP</p>
+                                    <p class="mt-1 break-all font-mono text-sm font-semibold text-gray-900 dark:text-white">
+                                        {{ acceptedResponse?.ip_address || 'No registrada' }}
+                                    </p>
+                                </div>
+                                <div class="rounded-xl bg-gray-50/80 p-3.5 ring-1 ring-inset ring-gray-100 dark:bg-white/[0.03] dark:ring-white/10">
+                                    <p class="text-[9px] font-bold uppercase tracking-[0.12em] text-gray-400 dark:text-zinc-500">Dispositivo</p>
+                                    <p class="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
+                                        {{ acceptedDevice
+                                            ? [acceptedDevice.type, acceptedDevice.model || acceptedDevice.os].filter(Boolean).join(' · ')
+                                            : (acceptedResponse ? 'Sin datos del dispositivo' : 'Aceptada desde el panel') }}
+                                    </p>
+                                    <p v-if="acceptedDevice?.os" class="truncate text-[10px] text-gray-400 dark:text-zinc-500">
+                                        {{ [acceptedDevice.os, acceptedDevice.browser].filter(Boolean).join(' · ') }}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div v-if="acceptedDeviceDetails.length"
+                                class="rounded-xl border border-gray-100 p-3.5 dark:border-zinc-800">
+                                <p class="text-[9px] font-bold uppercase tracking-[0.12em] text-gray-400 dark:text-zinc-500">
+                                    Detalle del dispositivo
+                                </p>
+                                <dl class="mt-2 grid grid-cols-1 gap-x-4 gap-y-2 text-xs sm:grid-cols-2 lg:grid-cols-3">
+                                    <div v-for="detail in acceptedDeviceDetails" :key="detail.label" class="min-w-0">
+                                        <dt class="text-[10px] font-medium text-gray-400 dark:text-zinc-500">{{ detail.label }}</dt>
+                                        <dd class="truncate font-semibold text-gray-700 dark:text-zinc-200">{{ detail.value }}</dd>
+                                    </div>
+                                </dl>
+                            </div>
+
+                            <div v-if="acceptedResponse?.user_agent">
+                                <p class="text-[9px] font-bold uppercase tracking-[0.12em] text-gray-400 dark:text-zinc-500">
+                                    Navegador (User-Agent)
+                                </p>
+                                <p class="mt-1 break-all rounded-xl bg-gray-50 px-3 py-2 font-mono text-[10px] leading-relaxed text-gray-500 ring-1 ring-inset ring-gray-100 dark:bg-white/[0.03] dark:text-zinc-400 dark:ring-white/10">
+                                    {{ acceptedResponse.user_agent }}
+                                </p>
+                            </div>
+
+                            <div v-if="acceptedResponse?.signature">
+                                <p class="text-[9px] font-bold uppercase tracking-[0.12em] text-gray-400 dark:text-zinc-500">
+                                    Firma digital del cliente
+                                </p>
+                                <div class="mt-1.5 inline-block max-w-full rounded-xl border border-gray-200 bg-white p-2 dark:border-zinc-700">
+                                    <img :src="acceptedResponse.signature" alt="Firma digital del cliente"
+                                        class="h-28 w-auto max-w-full object-contain">
+                                </div>
+                            </div>
+
+                            <p v-if="!acceptedResponse"
+                                class="rounded-xl bg-gray-50/70 px-3 py-2 text-[11px] text-gray-400 ring-1 ring-inset ring-gray-100 dark:bg-white/[0.03] dark:text-zinc-500 dark:ring-white/10">
+                                La aceptación se marcó manualmente desde el panel, por eso no hay IP, dispositivo ni firma del cliente.
+                            </p>
                         </div>
                     </section>
 

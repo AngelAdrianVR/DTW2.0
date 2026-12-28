@@ -28,6 +28,26 @@ const openGroups = ref({});
 const openCollapsedGroup = ref(null);
 const dropdownPosition = ref({ top: 0, left: 0 }); 
 
+// Tooltip flotante para las opciones cuando la barra está plegada (sólo iconos).
+const tooltip = ref({ visible: false, text: '', top: 0, left: 0 });
+
+const showTooltip = (text, event) => {
+    if (isExpanded.value || !text || !event?.currentTarget) return;
+
+    const rect = event.currentTarget.getBoundingClientRect();
+
+    tooltip.value = {
+        visible: true,
+        text,
+        top: rect.top + rect.height / 2,
+        left: rect.right + 12,
+    };
+};
+
+const hideTooltip = () => {
+    tooltip.value.visible = false;
+};
+
 // Referencias a inputs de color
 const colorPickerInput = ref(null);
 const primaryColorPickerInput = ref(null);
@@ -71,6 +91,7 @@ const toggleExpand = () => {
     isExpanded.value = !isExpanded.value;
     localStorage.setItem('sidebarExpanded', JSON.stringify(isExpanded.value));
     openCollapsedGroup.value = null;
+    hideTooltip();
 };
 
 const toggleProfileCard = () => {
@@ -145,6 +166,8 @@ const setTextColor = (color) => { textColor.value = color; };
 const toggleGroup = (groupName) => { openGroups.value[groupName] = !openGroups.value[groupName]; };
 
 const toggleCollapsedGroup = (groupName, event) => { 
+    hideTooltip();
+
     if (openCollapsedGroup.value === groupName) {
         openCollapsedGroup.value = null;
     } else {
@@ -162,10 +185,16 @@ const toggleCollapsedGroup = (groupName, event) => {
 const isGroupActive = (group) => { return group.children && group.children.some(child => child.active); };
 
 const handleNavScroll = () => {
+    hideTooltip();
+
     if (openCollapsedGroup.value) {
         openCollapsedGroup.value = null;
     }
 };
+
+watch(isExpanded, (expanded) => {
+    if (expanded) hideTooltip();
+});
 
 onMounted(() => { 
     // Inicializar colores al cargar
@@ -199,7 +228,10 @@ onMounted(() => {
                 <div v-if="item.show" class="px-4">
                     <!-- Grouped Navigation Item -->
                     <div v-if="item.children" class="relative">
-                        <button @click="isExpanded ? toggleGroup(item.name) : toggleCollapsedGroup(item.name, $event)" class="flex items-center justify-between w-full p-2 rounded-lg transition-colors duration-200"
+                        <button @click="isExpanded ? toggleGroup(item.name) : toggleCollapsedGroup(item.name, $event)"
+                            @mouseenter="showTooltip(item.name, $event)" @mouseleave="hideTooltip"
+                            @focusin="showTooltip(item.name, $event)" @focusout="hideTooltip"
+                            class="flex items-center justify-between w-full p-2 rounded-lg transition-colors duration-200"
                             :class="{ 
                                 'bg-[#212121] text-[#d0d0d0] shadow-sm dark:bg-white dark:text-gray-600 dark:border dark:border-gray-200': isGroupActive(item), 
                                 'hover:bg-gray-100 dark:hover:bg-zinc-800 text-gray-600 dark:text-zinc-400': !isGroupActive(item) 
@@ -250,7 +282,9 @@ onMounted(() => {
                     </div>
 
                     <!-- Single Navigation Item -->
-                    <Link v-else :href="item.route ? route(item.route) : '#'" class="flex items-center p-2 rounded-lg transition-colors duration-200" 
+                    <Link v-else :href="item.route ? route(item.route) : '#'" class="flex items-center p-2 rounded-lg transition-colors duration-200"
+                        @mouseenter="showTooltip(item.name, $event)" @mouseleave="hideTooltip"
+                        @focusin="showTooltip(item.name, $event)" @focusout="hideTooltip"
                         :class="{ 
                             'bg-[#212121] text-[#d0d0d0] shadow-sm dark:bg-white dark:text-gray-600 dark:border dark:border-gray-200': item.active, 
                             'hover:bg-gray-100 dark:hover:bg-zinc-800 text-gray-600 dark:text-zinc-400': !item.active 
@@ -270,7 +304,10 @@ onMounted(() => {
             </template>
             
              <div class="px-4 mt-4">
-                <button @click="toggleModal(true)" class="flex items-center p-2 rounded-lg transition-colors duration-200 w-full hover:bg-gray-100 dark:hover:bg-zinc-800 text-gray-600 dark:text-zinc-400">
+                <button @click="toggleModal(true)"
+                    @mouseenter="showTooltip('Pomodoro', $event)" @mouseleave="hideTooltip"
+                    @focusin="showTooltip('Pomodoro', $event)" @focusout="hideTooltip"
+                    class="flex items-center p-2 rounded-lg transition-colors duration-200 w-full hover:bg-gray-100 dark:hover:bg-zinc-800 text-gray-600 dark:text-zinc-400">
                     <div class="size-6 text-gray-600 dark:text-zinc-400" :class="{'mx-auto': !isExpanded }">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                     </div>
@@ -282,19 +319,42 @@ onMounted(() => {
         <!-- Footer Actions -->
         <div class="flex items-center p-4 border-t border-gray-200 dark:border-zinc-800" :class="isExpanded ? 'justify-between' : 'flex-col space-y-4'">
              <div class="flex items-center" :class="isExpanded ? 'gap-x-2' : 'flex-col space-y-4'">
-                <button @click="toggleSettingsCard" class="p-2 rounded-md hover:bg-gray-100 dark:hover:bg-zinc-800 focus:outline-none transition-colors text-gray-500 dark:text-zinc-400">
+                <button @click="toggleSettingsCard"
+                    @mouseenter="showTooltip('Ajustes de interfaz', $event)" @mouseleave="hideTooltip"
+                    @focusin="showTooltip('Ajustes de interfaz', $event)" @focusout="hideTooltip"
+                    class="p-2 rounded-md hover:bg-gray-100 dark:hover:bg-zinc-800 focus:outline-none transition-colors text-gray-500 dark:text-zinc-400">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
                 </button>
-                <button @click="toggleProfileCard" class="rounded-full focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-200 dark:focus:ring-offset-zinc-900 transition-all hover:opacity-80">
+                <button @click="toggleProfileCard"
+                    @mouseenter="showTooltip('Mi perfil', $event)" @mouseleave="hideTooltip"
+                    @focusin="showTooltip('Mi perfil', $event)" @focusout="hideTooltip"
+                    class="rounded-full focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-200 dark:focus:ring-offset-zinc-900 transition-all hover:opacity-80">
                     <img class="size-10 rounded-full object-cover shadow-sm" :src="$page.props.auth.user.profile_photo_url" :alt="$page.props.auth.user.name">
                 </button>
             </div>
-            <button @click="toggleExpand" class="p-2 rounded-md hover:bg-gray-100 dark:hover:bg-zinc-800 focus:outline-none transition-colors text-gray-500 dark:text-zinc-400">
+            <button @click="toggleExpand"
+                @mouseenter="showTooltip('Expandir barra', $event)" @mouseleave="hideTooltip"
+                @focusin="showTooltip('Expandir barra', $event)" @focusout="hideTooltip"
+                class="p-2 rounded-md hover:bg-gray-100 dark:hover:bg-zinc-800 focus:outline-none transition-colors text-gray-500 dark:text-zinc-400">
                  <svg v-if="isExpanded" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" /></svg>
                  <svg v-else xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7" /></svg>
             </button>
         </div>
     </aside>
+
+    <!-- Tooltip de las opciones cuando la barra está plegada -->
+    <Teleport to="body">
+        <transition name="tooltip-fade">
+            <div
+                v-if="tooltip.visible && !isExpanded"
+                role="tooltip"
+                class="pointer-events-none fixed z-[10000] -translate-y-1/2 whitespace-nowrap rounded-lg bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-white shadow-lg ring-1 ring-black/5 dark:bg-white dark:text-zinc-900"
+                :style="{ top: `${tooltip.top}px`, left: `${tooltip.left}px` }"
+            >
+                {{ tooltip.text }}
+            </div>
+        </transition>
+    </Teleport>
 
     <!-- MODERN PROFILE CARD -->
     <transition
@@ -456,6 +516,8 @@ onMounted(() => {
 .slide-down-enter-from, .slide-down-leave-to { max-height: 0; opacity: 0; transform: translateY(-10px); }
 .fade-enter-active, .fade-leave-active { transition: opacity 0.2s ease; }
 .fade-enter-from, .fade-leave-to { opacity: 0; }
+.tooltip-fade-enter-active, .tooltip-fade-leave-active { transition: opacity 0.12s ease; }
+.tooltip-fade-enter-from, .tooltip-fade-leave-to { opacity: 0; }
 
 /* Custom scrollbar para la navegación */
 .custom-scrollbar::-webkit-scrollbar { width: 4px; }

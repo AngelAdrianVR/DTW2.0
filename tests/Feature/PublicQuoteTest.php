@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Models\Client;
 use App\Models\Quote;
 use App\Models\QuoteItem;
+use App\Models\SiteSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -288,5 +290,92 @@ class PublicQuoteTest extends TestCase
         ])->assertSessionHas('flash.type', 'error');
 
         $this->assertSame('Pagado', $quote->fresh()->status);
+    }
+
+    public function test_aceptar_guarda_la_hora_el_dispositivo_la_ip_y_la_firma(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-27 15:30:00'));
+
+        $quote = $this->cotizacion();
+        $signature = 'data:image/png;base64,'.base64_encode('firma-de-prueba');
+
+        $this->withHeaders(['User-Agent' => 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36'])
+            ->post('/cotizacion/'.$quote->public_token.'/aceptar', [
+                'name' => 'Laura Méndez',
+                'items' => $quote->items->pluck('id')->all(),
+                'signature' => $signature,
+                'device' => [
+                    'type' => 'Móvil',
+                    'os' => 'Android 14',
+                    'browser' => 'Chrome 131',
+                    'model' => 'Pixel 8',
+                    'platform' => 'Android',
+                    'screen' => '412×915 @2.6x',
+                    'language' => 'es-MX',
+                    'timezone' => 'America/Mexico_City',
+                    'campo-arbitrario' => 'se descarta',
+                ],
+            ])->assertRedirect(route('quotes.public.show', $quote->public_token));
+
+        $quote->refresh();
+
+        $this->assertTrue($quote->accepted_at->equalTo(now()));
+
+        $response = $quote->responses()->firstOrFail();
+
+        $this->assertSame($signature, $response->signature);
+        $this->assertSame('127.0.0.1', $response->ip_address);
+        $this->assertStringContainsString('Pixel 8', (string) $response->user_agent);
+        $this->assertSame('Móvil', $response->device_info['type']);
+        $this->assertSame('Pixel 8', $response->device_info['model']);
+        $this->assertSame('America/Mexico_City', $response->device_info['timezone']);
+        $this->assertArrayNotHasKey('campo-arbitrario', $response->device_info);
+
+        // La página pública muestra la firma, pero no expone la IP ni el
+        // detalle del dispositivo: eso es evidencia interna del panel.
+        $this->get('/cotizacion/'.$quote->public_token)
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('signatureEnabled', true)
+                ->where('quote.responses.0', function ($payload) use ($signature) {
+                    $payload = $payload instanceof \Illuminate\Support\Collection
+                        ? $payload->all()
+                        : (array) $payload;
+
+                    return ($payload['signature'] ?? null) === $signature
+                        && ! array_key_exists('ip_address', $payload)
+                        && ! array_key_exists('user_agent', $payload)
+                        && ! array_key_exists('device_info', $payload);
+                }));
+    }
+
+    public function test_la_firma_se_ignora_cuando_esta_desactivada_en_configuraciones(): void
+    {
+        SiteSetting::put(SiteSetting::QUOTE_SIGNATURE_KEY, '0');
+
+        $quote = $this->cotizacion();
+
+        $this->post('/cotizacion/'.$quote->public_token.'/aceptar', [
+            'items' => $quote->items->pluck('id')->all(),
+            'signature' => 'data:image/png;base64,'.base64_encode('firma-de-prueba'),
+        ])->assertRedirect(route('quotes.public.show', $quote->public_token));
+
+        $this->assertNull($quote->responses()->firstOrFail()->signature);
+
+        $this->get('/cotizacion/'.$quote->public_token)
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('signatureEnabled', false));
+    }
+
+    public function test_una_firma_con_formato_invalido_se_rechaza(): void
+    {
+        $quote = $this->cotizacion();
+
+        $this->post('/cotizacion/'.$quote->public_token.'/aceptar', [
+            'items' => $quote->items->pluck('id')->all(),
+            'signature' => 'no-es-una-imagen',
+        ])->assertSessionHasErrors('signature');
+
+        $this->assertSame('Pendiente', $quote->fresh()->status);
     }
 }

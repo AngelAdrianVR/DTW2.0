@@ -24,13 +24,16 @@ class QuoteResponse extends Model
         'body',
         'subtotal',
         'items_snapshot',
+        'signature',
         'ip_address',
         'user_agent',
+        'device_info',
     ];
 
     protected $casts = [
         'subtotal' => 'float',
         'items_snapshot' => 'array',
+        'device_info' => 'array',
     ];
 
     public function quote(): BelongsTo

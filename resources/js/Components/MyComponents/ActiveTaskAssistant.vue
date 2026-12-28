@@ -134,7 +134,7 @@ onBeforeUnmount(() => {
     >
         <div
             v-if="state.isDrawerOpen"
-            class="fixed inset-0 z-[60] bg-zinc-950/40 backdrop-blur-sm"
+            class="fixed inset-0 z-[60] bg-zinc-950/45"
             @click="closeDrawer"
         ></div>
     </transition>
@@ -491,10 +491,10 @@ onBeforeUnmount(() => {
             v-if="!state.isDrawerOpen"
             type="button"
             @click="openDrawer()"
-            class="group fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-3xl border p-3 pr-4 text-left shadow-xl shadow-zinc-900/10 backdrop-blur-xl transition-all duration-300 hover:-translate-y-0.5 hover:shadow-2xl dark:shadow-black/40"
+            class="group fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-3xl border p-3 pr-4 text-left shadow-xl shadow-zinc-900/10 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-2xl dark:shadow-black/40"
             :class="selectedTask
-                ? 'border-blue-200/80 bg-white/95 dark:border-blue-900/50 dark:bg-zinc-900/95'
-                : 'border-gray-200/80 bg-white/90 dark:border-zinc-800 dark:bg-zinc-900/90'"
+                ? 'border-blue-200/80 bg-white dark:border-blue-900/50 dark:bg-zinc-900'
+                : 'border-gray-200/80 bg-white dark:border-zinc-800 dark:bg-zinc-900'"
             :aria-label="selectedTask ? `Abrir asistente de la tarea ${selectedTask.title}` : 'Abrir asistente de tareas'"
         >
             <!-- Icono / indicador de sesión -->
