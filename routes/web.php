@@ -10,6 +10,7 @@ use App\Http\Controllers\ClientController;
 use App\Http\Controllers\ClientPaymentController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EventRegistrationController;
+use App\Http\Controllers\GeneralSettingsController;
 use App\Http\Controllers\HostingClientController;
 use App\Http\Controllers\LandingController;
 use App\Http\Controllers\LanguageController;
@@ -222,6 +223,11 @@ Route::middleware('auth:sanctum')->prefix('pomodoro')->group(function () {
 // Back-office del sitio público: portada, eventos y métricas. Solo
 // administradores, porque publicar o romper la web es una decisión de negocio.
 Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(function () {
+    // Configuraciones generales: interruptores que afectan toda la operación
+    // (por ahora la firma digital opcional en la aceptación de cotizaciones).
+    Route::get('/settings', [GeneralSettingsController::class, 'index'])->name('settings.index');
+    Route::put('/settings/quote-signature', [GeneralSettingsController::class, 'updateQuoteSignature'])->name('settings.quoteSignature');
+
     Route::get('/web-contents', [WebContentController::class, 'index'])->name('webcontents.index');
     Route::put('/splash-theme', [WebContentController::class, 'updateSplashTheme'])->name('webcontents.splashTheme');
     Route::post('/web-contents', [WebContentController::class, 'store'])->name('webcontents.store');

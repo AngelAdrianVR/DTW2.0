@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Quote;
 use App\Models\QuoteItem;
 use App\Models\QuoteResponse;
+use App\Models\SiteSetting;
 use App\Services\QuoteNotifier;
 use App\Services\QuoteTotalsService;
 use Illuminate\Http\Request;
@@ -41,9 +42,16 @@ class PublicQuoteController extends Controller
             'bankAccount',
         ]);
 
+        // La IP, el User-Agent y los datos del dispositivo son evidencia para
+        // DTW: no hace falta devolverlos en la página pública.
+        $quote->setRelation('responses', $quote->responses->map(
+            fn (QuoteResponse $response) => $response->makeHidden(['ip_address', 'user_agent', 'device_info'])
+        ));
+
         return Inertia::render('Quote/Public/Show', [
             'quote' => $this->publicQuote($quote),
             'canDecide' => $quote->isDecidable(),
+            'signatureEnabled' => SiteSetting::quoteSignatureEnabled(),
             'contact' => [
                 'email' => config('dtw.contact_email'),
                 'whatsapp' => config('dtw.whatsapp'),
@@ -72,15 +80,42 @@ class PublicQuoteController extends Controller
             'items' => 'nullable|array',
             'items.*' => 'integer',
             'comment' => 'nullable|string|max:2000',
+            'signature' => [
+                'nullable',
+                'string',
+                'max:2000000',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    if (! is_string($value) || ! str_starts_with($value, 'data:image/png;base64,')) {
+                        $fail('La firma digital no tiene un formato válido.');
+                    }
+                },
+            ],
+            'device' => 'nullable|array',
         ]);
 
         if ($quote->items()->exists()) {
             $this->applySelection($quote, $validated['items'] ?? []);
         }
 
+        // La hora de aceptación debe ser la de esta confirmación, aunque la
+        // cotización se haya reabierto después de un rechazo.
+        $quote->accepted_at = now();
+
         $this->totals->accept($quote);
 
-        $this->logResponse($request, $quote, 'accepted', $validated, $quote->accepted_subtotal ?? $quote->amount);
+        $signature = SiteSetting::quoteSignatureEnabled()
+            ? ($validated['signature'] ?? null)
+            : null;
+
+        $this->logResponse(
+            $request,
+            $quote,
+            'accepted',
+            $validated,
+            $quote->accepted_subtotal ?? $quote->amount,
+            $signature,
+            $this->deviceInfo($validated['device'] ?? []),
+        );
         $this->notifier->accepted($quote);
 
         return redirect()
@@ -182,8 +217,15 @@ class PublicQuoteController extends Controller
         }
     }
 
-    private function logResponse(Request $request, Quote $quote, string $type, array $data, ?float $subtotal = null): QuoteResponse
-    {
+    private function logResponse(
+        Request $request,
+        Quote $quote,
+        string $type,
+        array $data,
+        ?float $subtotal = null,
+        ?string $signature = null,
+        ?array $device = null,
+    ): QuoteResponse {
         return QuoteResponse::create([
             'quote_id' => $quote->getKey(),
             'type' => $type,
@@ -196,9 +238,47 @@ class PublicQuoteController extends Controller
             'body' => isset($data['body']) ? trim((string) $data['body']) : ($data['comment'] ?? null),
             'subtotal' => $subtotal,
             'items_snapshot' => $this->totals->snapshot($quote->items()->get()),
+            'signature' => $signature,
             'ip_address' => $request->ip(),
             'user_agent' => Str::limit((string) $request->userAgent(), 250, ''),
+            'device_info' => $device,
         ]);
+    }
+
+    /**
+     * Sólo se guardan las llaves conocidas y como texto corto: el navegador
+     * manda estos datos y no queremos que un cliente cualquiera llene la
+     * columna con basura arbitraria.
+     *
+     * @param  array<string, mixed>  $device
+     * @return array<string, string|bool>|null
+     */
+    private function deviceInfo(array $device): ?array
+    {
+        $allowed = ['type', 'os', 'browser', 'model', 'platform', 'screen', 'language', 'timezone'];
+        $clean = [];
+
+        foreach ($allowed as $key) {
+            if (! array_key_exists($key, $device)) {
+                continue;
+            }
+
+            $value = $device[$key];
+
+            if (! is_scalar($value)) {
+                continue;
+            }
+
+            $text = trim((string) $value);
+
+            if ($text === '') {
+                continue;
+            }
+
+            $clean[$key] = Str::limit($text, 160, '');
+        }
+
+        return $clean === [] ? null : $clean;
     }
 
     /**

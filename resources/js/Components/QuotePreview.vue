@@ -295,6 +295,10 @@ const grandTotal = computed(() =>
 
 const formatCurrency = (value) => formatMoney(value, props.currency);
 
+// El detalle de cada servicio se pinta con un bullet propio; si la descripción
+// capturada ya empieza con uno, se quita para no duplicarlo.
+const itemDescription = (item) => String(item?.description ?? '').trim().replace(/^[\s•·\-–—*]+/u, '').trim();
+
 // Cuenta elegida para imprimir. Las cotizaciones anteriores se asignaron a la
 // cuenta que ya estaba fija en la migración, así que aquí no hay valores
 // escondidos: si no hay cuenta, el bloque simplemente no se pinta.
@@ -349,52 +353,54 @@ const cleanDescription = computed(() => {
 });
 </script>
 <template>
-    <div class="quote-sheet relative w-full bg-white font-sans text-[#1a1a1a]">
+    <div class="quote-sheet relative w-full overflow-hidden bg-white font-sans text-[#1a1a1a]">
         <!-- Banda de marca: se imprime, da el acento moderno -->
-        <div class="h-1.5 w-full bg-gradient-to-r from-[#6c5b7b] via-[#917dab] to-[#1a1a1a]"></div>
+        <div class="h-1 w-full bg-gradient-to-r from-[#6c5b7b] via-[#9f7aea] to-[#2dd4bf]"></div>
 
-        <div class="px-4 py-5 sm:px-7 sm:py-6">
-            <!-- ENCABEZADO -->
-            <header class="flex flex-wrap items-start justify-between gap-3">
-                <img src="/images/black_logo.png" alt="DTW" class="h-9 w-auto object-contain sm:h-11" />
+        <!-- ENCABEZADO -->
+        <header class="doc-header relative overflow-hidden px-5 py-5 text-white sm:px-8 sm:py-6">
+            <div class="relative flex flex-wrap items-start justify-between gap-4">
+                <img src="/images/white_logo.png" alt="DTW" class="h-[70px] w-auto object-contain xs:h-10" />
 
                 <div class="text-right">
-                    <p class="doc-label">Propuesta de servicios</p>
-                    <h1 class="mt-0.5 text-[22px] font-black uppercase leading-none tracking-tight sm:text-[26px]">
+                    <p class="text-[8px] font-bold uppercase tracking-[0.22em] text-white/60">Propuesta de servicios</p>
+                    <h1 class="mt-0.5 text-[24px] font-black uppercase leading-none tracking-tight text-white sm:text-[30px]">
                         Cotización
                     </h1>
-                    <div class="mt-2 flex flex-wrap items-center justify-end gap-1">
-                        <span class="doc-chip doc-chip--brand font-mono">{{ folio }}</span>
-                        <span class="doc-chip">Emitida {{ formattedCreatedAt }}</span>
-                        <span class="doc-chip">Vence {{ validUntilFormatted }}</span>
-                        <span v-if="isAccepted && showAcceptedLabel" class="doc-chip doc-chip--ok">
+                    <div class="mt-3 flex flex-wrap items-center justify-end gap-1.5">
+                        <span class="doc-chip doc-chip--on-dark-brand font-mono">{{ folio }}</span>
+                        <span class="doc-chip doc-chip--on-dark">Emitida {{ formattedCreatedAt }}</span>
+                        <span class="doc-chip doc-chip--on-dark">Vence {{ validUntilFormatted }}</span>
+                        <span v-if="isAccepted && showAcceptedLabel" class="doc-chip doc-chip--on-dark-ok">
                             <i class="pi pi-check text-[7px]"></i>
                             Autorizada {{ acceptedAtFormatted }}
                         </span>
                     </div>
                 </div>
-            </header>
+            </div>
+        </header>
 
+        <div class="px-4 py-5 sm:px-8 sm:py-7">
             <!-- CLIENTE + PROYECTO -->
-            <section class="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-[1.15fr_1fr]">
-                <div class="rounded-xl border border-[#ece8f1] bg-[#faf9fc] p-3">
-                    <p class="doc-label">Preparado para</p>
-                    <div class="mt-1.5 flex items-start gap-2.5">
+            <section class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div class="rounded-2xl border border-[#e6ddf3] bg-[#f7f4fb] p-4">
+                    <p class="doc-label doc-label--purple">Preparado para</p>
+                    <div class="mt-3 flex items-start gap-3">
                         <span
-                            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#6c5b7b] text-[11px] font-black text-white"
+                            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#7b5aa5] to-[#4e316e] text-[12px] font-black text-white shadow-sm"
                         >
                             {{ clientInitials }}
                         </span>
                         <div class="min-w-0">
-                            <p class="truncate text-[13px] font-extrabold leading-tight">
+                            <p class="truncate text-[14px] font-extrabold leading-tight text-[#1f1a2e]">
                                 {{ client?.name || 'Cliente Mostrador' }}
                             </p>
-                            <p v-if="client?.address" class="mt-0.5 text-[9.5px] leading-snug text-gray-500">
+                            <p v-if="client?.address" class="mt-1 text-[9.5px] leading-snug text-[#6e677c]">
                                 {{ client.address }}
                             </p>
                             <p
                                 v-if="client?.tax_id"
-                                class="mt-1 inline-block rounded border border-gray-200 bg-white px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wide text-gray-500"
+                                class="mt-1.5 inline-block rounded-md border border-[#e1d8ee] bg-white px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wide text-[#6c5b7b]"
                             >
                                 RFC: {{ client.tax_id }}
                             </p>
@@ -402,28 +408,29 @@ const cleanDescription = computed(() => {
                     </div>
                 </div>
 
-                <div class="rounded-xl border border-[#ece8f1] p-3">
-                    <p class="doc-label">Proyecto</p>
-                    <p class="mt-1 text-[13px] font-bold leading-tight">
+                <div class="rounded-2xl border border-[#cfeae3] bg-[#f2fbf8] p-4">
+                    <p class="doc-label doc-label--mint">Proyecto</p>
+                    <p class="mt-1.5 text-[14px] font-extrabold leading-snug text-[#1f1a2e]">
                         {{ data.title || 'Título del proyecto...' }}
                     </p>
-                    <div class="mt-2 flex flex-wrap gap-1">
-                        <span v-if="items.length" class="doc-chip">
+                    <div class="mt-3 flex flex-wrap gap-1.5">
+                        <span v-if="items.length" class="doc-chip doc-chip--soft">
                             <i class="pi pi-th-large text-[7px]"></i>
                             {{ items.length }} {{ items.length === 1 ? 'servicio' : 'servicios' }}
                         </span>
-                        <span class="doc-chip">
-                            <i class="pi pi-calendar text-[7px]"></i>
+                        <span class="doc-chip doc-chip--soft">
+                            <i class="pi pi-clock text-[7px]"></i>
                             {{ data.work_days || 0 }} días
                         </span>
-                        <span class="doc-chip">{{ currencyLabel }}</span>
+                        <span class="doc-chip doc-chip--soft">{{ currencyLabel }}</span>
                     </div>
                 </div>
             </section>
             <!-- SERVICIOS -->
-            <section v-if="items.length" class="mt-5">
-                <div class="flex flex-wrap items-end justify-between gap-2 border-b border-gray-200 pb-1.5">
-                    <h3 class="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-800">
+            <section v-if="items.length" class="mt-6">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#e8e5ef] pb-2">
+                    <h3 class="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#2b2340]">
+                        <i class="pi pi-briefcase text-[10px] text-[#6c5b7b]"></i>
                         Servicios
                     </h3>
                     <!-- En el PDF no hay controles: se deja constancia escrita de lo autorizado -->
@@ -449,30 +456,30 @@ const cleanDescription = computed(() => {
                     </div>
                 </div>
 
-                <div v-if="items.length" class="mt-2 overflow-hidden rounded-xl border border-[#ece8f1]">
+                <div v-if="items.length" class="mt-3 overflow-hidden rounded-2xl border border-[#e7e4ee]">
                     <table class="w-full border-collapse text-left">
                         <thead>
                             <tr class="bg-[#faf9fc]">
-                                <th v-if="selectionEditable" class="w-8 px-2 py-1.5 print:hidden"></th>
-                                <th class="w-7 px-1 py-1.5 text-[8px] font-bold uppercase tracking-wider text-gray-400">#</th>
-                                <th class="px-2 py-1.5 text-[8px] font-bold uppercase tracking-wider text-gray-400">Servicio</th>
-                                <th v-if="showQuantities" class="w-9 px-1 py-1.5 text-center text-[8px] font-bold uppercase tracking-wider text-gray-400">Cant.</th>
-                                <th v-if="showQuantities" class="w-16 px-2 py-1.5 text-right text-[8px] font-bold uppercase tracking-wider text-gray-400">P. Unit.</th>
-                                <th class="w-20 px-2 py-1.5 text-right text-[8px] font-bold uppercase tracking-wider text-gray-400">Importe</th>
+                                <th v-if="selectionEditable" class="w-8 px-2 py-2 print:hidden"></th>
+                                <th class="w-8 px-2 py-2 text-[8px] font-extrabold uppercase tracking-[0.12em] text-[#9b94a8]">#</th>
+                                <th class="px-3 py-2 text-[8px] font-extrabold uppercase tracking-[0.12em] text-[#9b94a8]">Servicio</th>
+                                <th v-if="showQuantities" class="w-10 px-1 py-2 text-center text-[8px] font-extrabold uppercase tracking-[0.12em] text-[#9b94a8]">Cant.</th>
+                                <th v-if="showQuantities" class="w-16 px-2 py-2 text-right text-[8px] font-extrabold uppercase tracking-[0.12em] text-[#9b94a8]">P. Unit.</th>
+                                <th class="w-24 px-3 py-2 text-right text-[8px] font-extrabold uppercase tracking-[0.12em] text-[#9b94a8]">Importe</th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr
                                 v-for="(item, index) in visibleRows"
                                 :key="item.id || index"
-                                class="border-t border-[#f2eff6] align-top transition-colors"
+                                class="border-t border-[#efecf4] align-top transition-colors"
                                 :class="[
                                     isChosen(item) ? 'bg-white' : 'bg-[#fbfafc]',
                                     selectionEditable && !item.is_required ? 'cursor-pointer hover:bg-[#f6f3fa]' : '',
                                 ]"
                                 @click="selectionEditable && !item.is_required ? toggleItem(item) : null"
                             >
-                                <td v-if="selectionEditable" class="px-2 py-2 print:hidden">
+                                <td v-if="selectionEditable" class="px-2 py-2.5 print:hidden">
                                     <button
                                         type="button"
                                         :aria-pressed="isChosen(item)"
@@ -489,18 +496,19 @@ const cleanDescription = computed(() => {
                                         <i class="pi pi-check text-[8px] leading-none"></i>
                                     </button>
                                 </td>
-                                <td class="px-1 py-2 text-[8.5px] font-bold tabular-nums text-[#6c5b7b]/60">
+                                <td class="px-2 py-2.5 text-[9px] font-bold tabular-nums text-[#a79dbb]">
                                     {{ String(index + 1).padStart(2, '0') }}
                                 </td>
-                                <td class="px-2 py-2">
+                                <td class="px-3 py-2.5">
                                     <p
-                                        class="text-[10.5px] font-bold leading-snug"
-                                        :class="isChosen(item) ? 'text-gray-900' : 'text-gray-400 line-through'"
+                                        class="text-[11px] font-extrabold leading-snug"
+                                        :class="isChosen(item) ? 'text-[#1f1a2e]' : 'text-gray-400 line-through'"
                                     >
                                         {{ item.name }}
                                     </p>
-                                    <p v-if="item.description" class="mt-0.5 text-[9px] leading-snug text-gray-500">
-                                        {{ item.description }}
+                                    <p v-if="itemDescription(item)" class="mt-0.5 flex gap-1 text-[9.5px] leading-snug text-[#7d7688]">
+                                        <span class="text-[#b9afc9]">•</span>
+                                        <span>{{ itemDescription(item) }}</span>
                                     </p>
                                     <div class="mt-1 flex flex-wrap gap-1">
                                         <span v-if="isIncluded(item)" class="doc-badge doc-badge--brand">
@@ -515,22 +523,18 @@ const cleanDescription = computed(() => {
                                         </span>
                                     </div>
                                 </td>
-                                <td v-if="showQuantities" class="px-1 py-2 text-center text-[10px] tabular-nums text-gray-600">
+                                <td v-if="showQuantities" class="px-1 py-2.5 text-center text-[10px] tabular-nums text-[#6e677c]">
                                     {{ item.quantity ?? 1 }}
                                 </td>
-                                <td v-if="showQuantities" class="px-2 py-2 text-right text-[10px] tabular-nums text-gray-600">
+                                <td v-if="showQuantities" class="px-2 py-2.5 text-right text-[10px] tabular-nums text-[#6e677c]">
                                     <template v-if="isIncluded(item)">—</template>
                                     <template v-else>{{ formatCurrency(item.unit_price) }}</template>
                                 </td>
-                                <td class="px-2 py-2 text-right">
+                                <td class="px-3 py-2.5 text-right">
                                     <template v-if="isIncluded(item)">
-                                        <span class="text-[9px] font-semibold text-[#6c5b7b]">Incluido</span>
+                                        <span class="doc-badge doc-badge--brand">Incluido</span>
                                     </template>
-                                    <span
-                                        v-else
-                                        class="text-[10.5px] font-bold tabular-nums"
-                                        :class="isChosen(item) ? 'text-gray-900' : 'text-gray-400 line-through'"
-                                    >
+                                    <span v-else class="doc-price" :class="{ 'doc-price--off': !isChosen(item) }">
                                         {{ formatCurrency(itemSubtotal(item)) }}
                                     </span>
                                 </td>
@@ -552,12 +556,13 @@ const cleanDescription = computed(() => {
                 </p>
             </section>
             <!-- ALCANCES Y NOTAS / DESCRIPCIÓN -->
-            <section v-if="!items.length || data.description" class="mt-5 break-inside-avoid">
-                <h3 class="border-b border-gray-200 pb-1 text-[10px] font-bold uppercase tracking-[0.18em] text-gray-800">
+            <section v-if="!items.length || data.description" class="mt-6 break-inside-avoid">
+                <h3 class="flex items-center gap-1.5 border-b border-[#e8e5ef] pb-2 text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#2b2340]">
+                    <i class="pi pi-file-edit text-[10px] text-[#6c5b7b]"></i>
                     {{ items.length ? 'Alcances y Notas' : 'Servicios' }}
                 </h3>
                 <div
-                    class="contenido-html mt-1.5 text-[11px] leading-relaxed text-gray-800"
+                    class="contenido-html mt-3 rounded-2xl border border-[#e7e2ef] bg-[#f8f7fb] p-4 text-[11px] leading-relaxed text-[#3b3548]"
                     v-html="cleanDescription"
                 ></div>
             </section>
@@ -565,138 +570,139 @@ const cleanDescription = computed(() => {
             <!-- METODOLOGÍA Y BENEFICIOS -->
             <section
                 v-if="data.show_process || data.show_benefits"
-                class="mt-5 grid grid-cols-1 gap-3 break-inside-avoid border-t border-gray-100 pt-4 sm:grid-cols-2 sm:gap-5"
+                class="mt-6 grid grid-cols-1 gap-3 break-inside-avoid sm:grid-cols-2 sm:gap-4"
             >
-                <div v-if="data.show_process" class="rounded-xl bg-[#faf9fc] p-3">
-                    <h4 class="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-[#6c5b7b]">
-                        <i class="pi pi-sitemap text-[8px]"></i> Metodología
+                <div v-if="data.show_process" class="rounded-2xl border border-[#e7e2ef] bg-[#f8f7fb] p-4">
+                    <h4 class="flex items-center gap-1.5 text-[9px] font-extrabold uppercase tracking-[0.14em] text-[#6c5b7b]">
+                        <i class="pi pi-sitemap text-[9px]"></i> Metodología
                     </h4>
-                    <p class="mt-1 text-[10px] leading-relaxed text-gray-600">
+                    <p class="mt-2 text-[10.5px] leading-relaxed text-[#615a6e]">
                         El proyecto inicia con el diseño de vistas para aprobación. Una vez validado, procedemos
                         al desarrollo y programación. Finalmente, realizamos el despliegue en producción y pruebas
                         de calidad, incluyendo capacitación y soporte.
                     </p>
                 </div>
-                <div v-if="data.show_benefits" :class="!data.show_process ? 'sm:col-span-2' : ''" class="rounded-xl bg-[#faf9fc] p-3">
-                    <h4 class="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-[#6c5b7b]">
-                        <i class="pi pi-star text-[8px]"></i> Beneficios incluidos
+                <div v-if="data.show_benefits" :class="!data.show_process ? 'sm:col-span-2' : ''" class="rounded-2xl border border-[#e7e2ef] bg-[#f8f7fb] p-4">
+                    <h4 class="flex items-center gap-1.5 text-[9px] font-extrabold uppercase tracking-[0.14em] text-[#6c5b7b]">
+                        <i class="pi pi-star text-[9px]"></i> Beneficios incluidos
                     </h4>
-                    <ul class="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-1 text-[10px] text-gray-600">
-                        <li class="flex items-start gap-1">
-                            <i class="pi pi-check mt-[2px] text-[7px] text-[#6c5b7b]"></i>
+                    <ul class="mt-2.5 grid grid-cols-2 gap-x-2 gap-y-1.5 text-[10.5px] text-[#615a6e]">
+                        <li class="flex items-start gap-1.5">
+                            <i class="pi pi-check mt-[3px] text-[7px] text-[#6c5b7b]"></i>
                             Diseño Adaptable (Móvil)
                         </li>
-                        <li class="flex items-start gap-1">
-                            <i class="pi pi-check mt-[2px] text-[7px] text-[#6c5b7b]"></i>
+                        <li class="flex items-start gap-1.5">
+                            <i class="pi pi-check mt-[3px] text-[7px] text-[#6c5b7b]"></i>
                             Respaldos Automáticos
                         </li>
-                        <li class="flex items-start gap-1">
-                            <i class="pi pi-check mt-[2px] text-[7px] text-[#6c5b7b]"></i>
+                        <li class="flex items-start gap-1.5">
+                            <i class="pi pi-check mt-[3px] text-[7px] text-[#6c5b7b]"></i>
                             Acceso Remoto Seguro
                         </li>
-                        <li class="flex items-start gap-1">
-                            <i class="pi pi-check mt-[2px] text-[7px] text-[#6c5b7b]"></i>
+                        <li class="flex items-start gap-1.5">
+                            <i class="pi pi-check mt-[3px] text-[7px] text-[#6c5b7b]"></i>
                             Escalabilidad Garantizada
                         </li>
                     </ul>
                 </div>
             </section>
+
             <!-- CONDICIONES, BANCO Y TOTALES -->
-            <footer class="mt-5 grid grid-cols-1 items-start gap-5 break-inside-avoid border-t-2 border-[#1a1a1a] pt-4 sm:grid-cols-[1fr_250px]">
+            <footer class="mt-6 grid grid-cols-1 items-start gap-3 break-inside-avoid sm:grid-cols-[1fr_1fr_260px] sm:gap-4">
                 <div class="space-y-3">
-                    <div>
-                        <h4 class="text-[9px] font-bold uppercase tracking-widest text-gray-500">Condiciones de pago</h4>
-                        <p class="mt-0.5 text-[11px] font-medium leading-snug text-gray-800">
+                    <div class="rounded-2xl border border-[#cfeae3] bg-[#f2fbf8] p-4">
+                        <h4 class="text-[8.5px] font-extrabold uppercase tracking-[0.16em] text-[#2b8a7b]">Condiciones de pago</h4>
+                        <p class="mt-2 text-[11.5px] font-bold leading-snug text-[#1f1a2e]">
                             {{ data.payment_type || data.Payment_type || 'No especificado' }}
                         </p>
                     </div>
 
-                    <div v-if="data.show_bank_info && bankAccount" class="rounded-xl border border-[#ece8f1] bg-[#faf9fc] p-3">
-                        <h4 class="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-[#6c5b7b]">
-                            <i class="pi pi-credit-card text-[8px]"></i> Datos bancarios
+                    <div v-if="data.show_bank_info && bankAccount" class="rounded-2xl border border-[#e7e2ef] bg-[#f8f7fb] p-4">
+                        <h4 class="flex items-center gap-1.5 text-[8.5px] font-extrabold uppercase tracking-[0.16em] text-[#6c5b7b]">
+                            <i class="pi pi-credit-card text-[9px]"></i> Datos bancarios
                         </h4>
-                        <div class="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[10px] text-gray-600">
-                            <span class="text-gray-400">Banco:</span>
-                            <span class="font-bold text-gray-900">{{ bankAccount.bank_name }}</span>
-                            <span class="text-gray-400">Beneficiario:</span>
+                        <div class="mt-2.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[10px] text-[#615a6e]">
+                            <span class="text-[#9b93a6]">Banco:</span>
+                            <span class="font-bold text-[#1f1a2e]">{{ bankAccount.bank_name }}</span>
+                            <span class="text-[#9b93a6]">Beneficiario:</span>
                             <span>{{ bankAccount.account_holder }}</span>
                             <template v-if="bankAccount.account_number">
-                                <span class="text-gray-400">Cuenta:</span>
+                                <span class="text-[#9b93a6]">Cuenta:</span>
                                 <span>{{ bankAccount.account_number }}</span>
                             </template>
                             <template v-if="bankAccount.clabe">
-                                <span class="text-gray-400">CLABE:</span>
-                                <span class="font-bold text-gray-900">{{ bankAccount.clabe }}</span>
+                                <span class="text-[#9b93a6]">CLABE:</span>
+                                <span class="font-bold text-[#1f1a2e]">{{ bankAccount.clabe }}</span>
                             </template>
                         </div>
                     </div>
                 </div>
 
+                <div class="rounded-2xl border border-[#f3dcd6] bg-[#fdf4f2] p-4">
+                    <h4 class="text-[8.5px] font-extrabold uppercase tracking-[0.16em] text-[#b6735f]">Tiempo estimado</h4>
+                    <p class="mt-2 text-[11.5px] font-bold leading-snug text-[#1f1a2e]">{{ data.work_days || 0 }} días hábiles</p>
+                </div>
+
                 <!-- Totales estilo factura -->
-                <div class="w-full">
-                    <div class="mb-3 border-b border-gray-200 pb-2 text-right">
-                        <h4 class="text-[9px] font-bold uppercase tracking-widest text-gray-500">Tiempo estimado</h4>
-                        <p class="text-[11px] font-bold text-[#1a1a1a]">{{ data.work_days || 0 }} días hábiles</p>
+                <div class="w-full rounded-2xl border border-[#e3dcf0] bg-[#f5f2fa] p-4">
+                    <div class="space-y-2">
+                        <div class="flex justify-between text-[11px] text-[#6b6478]">
+                            <span>{{ excludedTotal > 0 ? (isAccepted ? 'Autorizado:' : 'Seleccionado:') : 'Subtotal:' }}</span>
+                            <span class="font-semibold tabular-nums text-[#2b2340]">{{ formatCurrency(activeBase) }}</span>
+                        </div>
+                        <div v-if="discount > 0" class="flex justify-between text-[11px] text-[#6b6478]">
+                            <span>Descuento ({{ discount }}%):</span>
+                            <span class="font-semibold tabular-nums text-[#c26a4a]">- {{ formatCurrency((activeBase * discount) / 100) }}</span>
+                        </div>
+                        <div v-if="data.show_tax_breakdown && data.needs_invoice" class="flex justify-between text-[11px] text-[#6b6478]">
+                            <span>IVA (16%):</span>
+                            <span class="font-semibold tabular-nums text-[#12967a]">+ {{ formatCurrency(ivaAmount) }}</span>
+                        </div>
+                        <div v-if="data.show_tax_breakdown && isrRetention > 0" class="flex justify-between text-[11px] text-[#6b6478]">
+                            <span>Retención ISR (1.25%):</span>
+                            <span class="font-semibold tabular-nums text-[#b45309]">- {{ formatCurrency(isrRetention) }}</span>
+                        </div>
                     </div>
 
-                    <div class="space-y-1.5">
-                        <div class="flex justify-between text-[11px] text-gray-600">
-                            <span>{{ excludedTotal > 0 ? (isAccepted ? 'Autorizado:' : 'Seleccionado:') : 'Subtotal:' }}</span>
-                            <span class="font-medium tabular-nums text-gray-900">{{ formatCurrency(activeBase) }}</span>
-                        </div>
-                        <div v-if="discount > 0" class="flex justify-between text-[11px] text-[#6c5b7b]">
-                            <span>Descuento ({{ discount }}%):</span>
-                            <span class="tabular-nums">- {{ formatCurrency((activeBase * discount) / 100) }}</span>
-                        </div>
-                        <div v-if="data.show_tax_breakdown && data.needs_invoice" class="flex justify-between text-[11px] text-blue-600">
-                            <span>IVA (16%):</span>
-                            <span class="tabular-nums">+ {{ formatCurrency(ivaAmount) }}</span>
-                        </div>
-                        <div v-if="data.show_tax_breakdown && isrRetention > 0" class="flex justify-between text-[11px] text-amber-600">
-                            <span>Retención ISR (1.25%):</span>
-                            <span class="tabular-nums">- {{ formatCurrency(isrRetention) }}</span>
-                        </div>
+                    <!-- Lo que el cliente dejó fuera: se dice, pero no se suma. -->
+                    <p
+                        v-if="excludedTotal > 0 && !hiddenCount"
+                        class="mt-2 text-right text-[8.5px] font-semibold leading-snug text-[#8b8399]"
+                    >
+                        Sin incluir {{ excludedCount }}
+                        {{ excludedCount === 1 ? 'servicio' : 'servicios' }}
+                        ({{ formatCurrency(excludedTotal) }}).
+                    </p>
 
-                        <div class="mt-2 flex items-center justify-between rounded-lg bg-[#1a1a1a] p-2.5 text-white shadow-sm">
-                            <span class="text-[10px] font-bold uppercase tracking-wider">
+                    <div class="mt-3 rounded-xl bg-gradient-to-br from-[#3b2259] via-[#2f1b4d] to-[#241238] px-3.5 py-3 text-white shadow-[0_12px_24px_-16px_rgba(47,27,77,0.9)]">
+                        <div class="flex items-center justify-between gap-3">
+                            <span class="text-[9px] font-extrabold uppercase tracking-[0.14em] text-white/75">
                                 {{ excludedTotal > 0 ? (isAccepted ? 'Total autorizado' : 'Total seleccionado') : 'Total final' }}
                             </span>
-                            <span class="text-[15px] font-black leading-none tabular-nums">{{ formatCurrency(grandTotal) }}</span>
+                            <span class="text-[20px] font-black leading-none tabular-nums text-white">{{ formatCurrency(grandTotal) }}</span>
                         </div>
-                        <!-- Lo que el cliente dejó fuera: se dice, pero no se suma.
-                             Si el documento se imprimió "limpio" (sin los no
-                             autorizados) tampoco se mencionan, para no restar
-                             claridad a lo que sí se está cobrando. -->
-                        <p
-                            v-if="excludedTotal > 0 && !hiddenCount"
-                            class="mt-1 text-right text-[8.5px] font-semibold leading-snug text-gray-500"
-                        >
-                            Sin incluir {{ excludedCount }}
-                            {{ excludedCount === 1 ? 'servicio' : 'servicios' }}
-                            ({{ formatCurrency(excludedTotal) }}).
-                        </p>
-                        <p class="mt-1.5 text-right text-[9px] uppercase tracking-wide text-gray-900">
+                        <p class="mt-1.5 text-right text-[7.5px] font-semibold uppercase tracking-[0.14em] text-white/55">
                             <span v-if="data.show_tax_breakdown && isrRetention > 0">
-                                IVA incluido. Retención ISR (RESICO) aplicada. Moneda: {{ currencyLabel }}.
+                                IVA incluido · ISR RESICO aplicado · {{ currencyLabel }}
                             </span>
                             <span v-else-if="data.needs_invoice">
-                                IVA incluido. Moneda: {{ currencyLabel }}.
+                                IVA incluido · {{ currencyLabel }}
                             </span>
-                            <span v-else>Más IVA. Moneda: {{ currencyLabel }}.</span>
+                            <span v-else>Más IVA · {{ currencyLabel }}</span>
                         </p>
                     </div>
                 </div>
             </footer>
+
             <!-- COMENTARIOS: viven dentro de la hoja, pero nunca en el PDF -->
-            <section
-                v-if="$slots.comments"
-                class="mt-5 break-inside-avoid border-t border-dashed border-[#d9d2e4] pt-3 print:hidden"
-            >
-                <slot name="comments" />
+            <section v-if="$slots.comments" class="mt-6 break-inside-avoid print:hidden">
+                <div class="rounded-2xl border border-[#e7e2ef] bg-[#f8f7fb] p-4">
+                    <slot name="comments" />
+                </div>
             </section>
 
             <!-- PIE -->
-            <div class="mt-4 break-inside-avoid border-t border-gray-100 pt-3 text-center text-[8px] font-semibold uppercase tracking-widest text-gray-400">
+            <div class="mt-5 break-inside-avoid border-t border-[#ece8f1] pt-3 text-center text-[8px] font-semibold uppercase tracking-widest text-[#a8a2b1]">
                 <p class="mb-1">Esta cotización no incluye costos adicionales por cambios en el alcance original.</p>
                 <p>dtw.com.mx • contacto@dtw.com.mx • Zapopan, Jalisco, MX</p>
             </div>
@@ -705,6 +711,21 @@ const cleanDescription = computed(() => {
 </template>
 
 <style scoped>
+/* Encabezado oscuro de marca */
+.doc-header {
+    background: linear-gradient(135deg, #2b1846 0%, #3a2159 55%, #2a163f 100%);
+}
+
+.doc-header::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 85% -20%, rgba(167, 139, 250, 0.22), transparent 45%),
+        radial-gradient(circle at 0% 120%, rgba(45, 212, 191, 0.12), transparent 40%);
+    pointer-events: none;
+}
+
 /* Chips y etiquetas del documento */
 .doc-label {
     font-size: 8px;
@@ -712,6 +733,14 @@ const cleanDescription = computed(() => {
     letter-spacing: 0.22em;
     text-transform: uppercase;
     color: #9b93a6;
+}
+
+.doc-label--purple {
+    color: #7f6a9c;
+}
+
+.doc-label--mint {
+    color: #2b8a7b;
 }
 
 .doc-chip {
@@ -735,6 +764,57 @@ const cleanDescription = computed(() => {
     color: #6c5b7b;
     font-weight: 800;
     letter-spacing: 0.06em;
+}
+
+.doc-chip--soft {
+    border-color: #d9eae5;
+    background-color: #ffffff;
+    color: #5d6f77;
+}
+
+.doc-chip--on-dark {
+    border-color: rgba(255, 255, 255, 0.14);
+    background-color: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.78);
+}
+
+.doc-chip--on-dark-brand {
+    border-color: rgba(255, 255, 255, 0.22);
+    background-color: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+}
+
+.doc-chip--on-dark-ok {
+    border-color: rgba(52, 211, 153, 0.35);
+    background-color: rgba(52, 211, 153, 0.16);
+    color: #6ee7b7;
+    font-weight: 800;
+}
+
+/* Pastilla de importe por servicio */
+.doc-price {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 7px;
+    border: 1px solid #bfe8dc;
+    background-color: #e7f8f3;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 1.5;
+    color: #125b4e;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.doc-price--off {
+    border-color: #e5e1ea;
+    background-color: #f6f5f8;
+    color: #a8a2b1;
+    text-decoration: line-through;
 }
 
 /* Cotización ya autorizada por el cliente */

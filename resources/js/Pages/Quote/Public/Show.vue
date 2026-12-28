@@ -10,7 +10,7 @@
  * Los importes se calculan aquí sólo para mostrarlos; la cifra que se guarda
  * la decide `App\Services\QuoteTotalsService` al momento de aceptar.
  */
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { Head, useForm, usePage } from '@inertiajs/vue3';
 import Button from 'primevue/button';
 import Dialog from 'primevue/dialog';
@@ -18,6 +18,8 @@ import InputText from 'primevue/inputtext';
 import Textarea from 'primevue/textarea';
 import Tooltip from 'primevue/tooltip';
 import QuotePreview from '@/Components/QuotePreview.vue';
+import SignaturePad from '@/Components/SignaturePad.vue';
+import { collectDeviceInfo } from '@/utils/deviceInfo';
 import {
     finalAmountFor,
     formatCurrency,
@@ -33,7 +35,16 @@ import { whatsappUrl } from '@/utils/quoteShare';
 const props = defineProps({
     quote: { type: Object, required: true },
     canDecide: { type: Boolean, default: false },
+    signatureEnabled: { type: Boolean, default: true },
     contact: { type: Object, default: () => ({}) },
+});
+
+// Datos del dispositivo que se envían junto con la aceptación como evidencia.
+// Se capturan al abrir la página para que confirmar sea inmediato.
+const deviceInfo = ref(null);
+
+onMounted(async () => {
+    deviceInfo.value = await collectDeviceInfo();
 });
 
 // Directiva local: la página no depende del registro global de `app.js`.
@@ -146,6 +157,7 @@ const rejectOpen = ref(false);
 
 const form = useForm({
     comment: '',
+    signature: null,
 });
 
 const rejectForm = useForm({
@@ -157,16 +169,39 @@ const commentForm = useForm({
     body: '',
 });
 
+// La firma no debe sobrevivir si el cliente cierra el modal sin aceptar.
+watch(acceptOpen, (open) => {
+    if (!open) {
+        form.signature = null;
+    } else if (!deviceInfo.value) {
+        collectDeviceInfo().then((info) => {
+            deviceInfo.value = info;
+        });
+    }
+});
+
 const accept = () => {
-    form.transform((data) => ({ ...data, items: selectedIds.value })).post(
-        route('quotes.public.accept', props.quote.public_token),
-        {
-            preserveScroll: true,
-            onSuccess: () => {
-                acceptOpen.value = false;
-            },
+    form.transform((data) => {
+        const payload = {
+            comment: data.comment,
+            items: selectedIds.value,
+        };
+
+        if (props.signatureEnabled && data.signature) {
+            payload.signature = data.signature;
+        }
+
+        if (deviceInfo.value) {
+            payload.device = deviceInfo.value;
+        }
+
+        return payload;
+    }).post(route('quotes.public.accept', props.quote.public_token), {
+        preserveScroll: true,
+        onSuccess: () => {
+            acceptOpen.value = false;
         },
-    );
+    });
 };
 
 const reject = () => {
@@ -212,6 +247,21 @@ const formatDate = (value) => {
     return Number.isNaN(date.getTime())
         ? ''
         : date.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' });
+};
+
+const formatDateTime = (value) => {
+    if (!value) return '';
+    const date = new Date(value);
+
+    return Number.isNaN(date.getTime())
+        ? ''
+        : date.toLocaleString('es-MX', {
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+          });
 };
 
 const supportUrl = computed(() => whatsappUrl(props.contact?.whatsapp, 'Hola, tengo una duda sobre mi cotización.'));
@@ -364,7 +414,7 @@ const canSubmitAccept = computed(() => !form.processing && (items.value.length =
                                     </p>
                                 </div>
                             </div>
-                            <span v-if="conversation.length" class="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500">
+                            <span v-if="conversation.length" class="shrink-0 rounded-full border border-[#e1d8ee] bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#6c5b7b]">
                                 {{ conversation.length }}
                             </span>
                         </div>
@@ -381,19 +431,24 @@ const canSubmitAccept = computed(() => !form.processing && (items.value.length =
                                             {{ response.author_name || (response.author === 'team' ? 'Equipo DTW' : 'Cliente') }}
                                             <span v-if="responseTitle(response)" class="ml-1 font-medium text-slate-400">{{ responseTitle(response) }}</span>
                                         </p>
-                                        <time class="text-[9.5px] text-slate-400">{{ formatDate(response.created_at) }}</time>
+                                        <time class="text-[9.5px] text-slate-400">{{ response.type === 'accepted' ? formatDateTime(response.created_at) : formatDate(response.created_at) }}</time>
                                     </div>
                                     <p v-if="response.body" class="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-slate-600">{{ response.body }}</p>
                                     <p v-if="response.subtotal" class="mt-1 text-[10px] font-semibold text-emerald-600">
                                         Total aceptado: {{ formatMoney(response.subtotal) }}
                                     </p>
+                                    <div v-if="response.signature" class="mt-1.5">
+                                        <p class="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">Firma del cliente</p>
+                                        <img :src="response.signature" alt="Firma digital del cliente"
+                                            class="mt-1 h-20 w-auto max-w-full rounded-lg border border-slate-200 bg-white object-contain p-1">
+                                    </div>
                                 </div>
                             </article>
                         </div>
                         <p v-else class="mt-3 rounded-lg border border-dashed border-slate-200 px-3 py-3 text-center text-[10.5px] text-slate-400">
                             Todavía no hay mensajes. Si algo no está claro, pregúntanos aquí.
                         </p>
-                        <form class="mt-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3" @submit.prevent="sendComment">
+                        <form class="mt-3 rounded-xl border border-[#e7e2ef] bg-white p-3" @submit.prevent="sendComment">
                             <p class="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">Déjanos tu duda</p>
                             <Textarea v-model="commentForm.body" rows="2" autoResize class="mt-2 w-full !text-[12px]"
                                 placeholder="Escribe tu pregunta o comentario..." />
@@ -521,6 +576,15 @@ const canSubmitAccept = computed(() => !form.processing && (items.value.length =
                     <Textarea id="accept-comment" v-model="form.comment" rows="2" autoResize class="w-full !text-sm"
                         placeholder="Fechas, dudas o condiciones especiales" />
                     <small v-if="form.errors.comment" class="p-error">{{ form.errors.comment }}</small>
+                </div>
+
+                <div v-if="signatureEnabled">
+                    <label class="mb-1 block text-[11px] font-semibold text-slate-500">
+                        Firma digital
+                        <span class="font-normal text-slate-400">(opcional)</span>
+                    </label>
+                    <SignaturePad v-model="form.signature" />
+                    <small v-if="form.errors.signature" class="p-error">{{ form.errors.signature }}</small>
                 </div>
 
                 <p v-if="form.errors.items" class="rounded-lg bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-600">
