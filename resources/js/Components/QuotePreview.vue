@@ -40,6 +40,11 @@ const props = defineProps({
     // Esconde los servicios que el cliente dejó fuera: el documento se puede
     // imprimir y mandar limpio, sólo con lo que autorizó.
     hideExcluded: { type: Boolean, default: false },
+    // Panel de vista previa del formulario (crear/editar): la hoja es angosta,
+    // así que el pie apila sus bloques en un solo renglón. «Condiciones de pago»
+    // queda arriba, a lo ancho, y ya no se desfasa junto a «Tiempo estimado» y
+    // los totales. El documento público y el PDF conservan el pie en columnas.
+    preview: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(['update:selectedIds']);
@@ -358,25 +363,42 @@ const cleanDescription = computed(() => {
         <div class="h-1 w-full bg-gradient-to-r from-[#6c5b7b] via-[#9f7aea] to-[#2dd4bf]"></div>
 
         <!-- ENCABEZADO -->
+        <!-- Fila 1: logo + título, siempre en la misma línea. El logo es más
+             chico en hojas angostas (móvil, impresión desde móvil y vista
+             previa) para que «Propuesta de servicios» y «Cotización» quepan a
+             su lado. Fila 2: folio, emisión, vigencia y autorización, abajo. -->
         <header class="doc-header relative overflow-hidden px-5 py-5 text-white sm:px-8 sm:py-6">
-            <div class="relative flex flex-wrap items-start justify-between gap-4">
-                <img src="/images/white_logo.png" alt="DTW" class="h-[70px] w-auto object-contain xs:h-10" />
+            <div class="relative flex items-center justify-between gap-3">
+                <img
+                    src="/images/white_logo.png"
+                    alt="DTW"
+                    class="w-auto shrink-0 object-contain"
+                    :class="preview ? 'h-10' : 'h-10 sm:h-14'"
+                />
 
-                <div class="text-right">
-                    <p class="text-[8px] font-bold uppercase tracking-[0.22em] text-white/60">Propuesta de servicios</p>
-                    <h1 class="mt-0.5 text-[24px] font-black uppercase leading-none tracking-tight text-white sm:text-[30px]">
+                <div class="min-w-0 text-right">
+                    <p
+                        class="text-[7.5px] font-bold uppercase tracking-[0.18em] text-white/60 sm:text-[8px] sm:tracking-[0.22em]"
+                    >
+                        Propuesta de servicios
+                    </p>
+                    <h1
+                        class="mt-0.5 font-black uppercase leading-none tracking-tight text-white"
+                        :class="preview ? 'text-[22px]' : 'text-[20px] sm:text-[30px]'"
+                    >
                         Cotización
                     </h1>
-                    <div class="mt-3 flex flex-wrap items-center justify-end gap-1.5">
-                        <span class="doc-chip doc-chip--on-dark-brand font-mono">{{ folio }}</span>
-                        <span class="doc-chip doc-chip--on-dark">Emitida {{ formattedCreatedAt }}</span>
-                        <span class="doc-chip doc-chip--on-dark">Vence {{ validUntilFormatted }}</span>
-                        <span v-if="isAccepted && showAcceptedLabel" class="doc-chip doc-chip--on-dark-ok">
-                            <i class="pi pi-check text-[7px]"></i>
-                            Autorizada {{ acceptedAtFormatted }}
-                        </span>
-                    </div>
                 </div>
+            </div>
+
+            <div class="relative mt-2.5 flex flex-wrap items-center justify-end gap-1.5 sm:mt-3">
+                <span class="doc-chip doc-chip--on-dark-brand font-mono">{{ folio }}</span>
+                <span class="doc-chip doc-chip--on-dark">Emitida {{ formattedCreatedAt }}</span>
+                <span class="doc-chip doc-chip--on-dark">Vence {{ validUntilFormatted }}</span>
+                <span v-if="isAccepted && showAcceptedLabel" class="doc-chip doc-chip--on-dark-ok">
+                    <i class="pi pi-check text-[7px]"></i>
+                    Autorizada {{ acceptedAtFormatted }}
+                </span>
             </div>
         </header>
 
@@ -608,7 +630,12 @@ const cleanDescription = computed(() => {
             </section>
 
             <!-- CONDICIONES, BANCO Y TOTALES -->
-            <footer class="mt-6 grid grid-cols-1 items-start gap-3 break-inside-avoid sm:grid-cols-[1fr_1fr_260px] sm:gap-4">
+            <!-- En la vista previa (hoja angosta) se apilan: condiciones de pago arriba
+                 a lo ancho, luego banco, tiempo estimado y totales. -->
+            <footer
+                class="mt-6 grid grid-cols-1 items-start gap-3 break-inside-avoid sm:gap-4"
+                :class="preview ? '' : 'sm:grid-cols-[1fr_1fr_260px]'"
+            >
                 <div class="space-y-3">
                     <div class="rounded-2xl border border-[#cfeae3] bg-[#f2fbf8] p-4">
                         <h4 class="text-[8.5px] font-extrabold uppercase tracking-[0.16em] text-[#2b8a7b]">Condiciones de pago</h4>

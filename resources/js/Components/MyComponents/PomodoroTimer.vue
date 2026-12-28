@@ -3,8 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { usePomodoro } from '@/Composables/usePomodoro';
 
 /**
- * Tarjeta del Pomodoro. Se abre desde el botón "Pomodoro" del sidebar y vive
- * como overlay a pantalla completa.
+ * Tarjeta del Pomodoro. Se abre desde el botón "Pomodoro" del navbar
+ * (AppLayout) y vive como overlay a pantalla completa. Su z-index queda por
+ * encima del sidebar (z-50) para que el fondo lo cubra por completo.
  *
  * Tres vistas dentro de la misma tarjeta:
  *  - timer:      anillo de progreso, tiempo, puntos de sesión y botones.
@@ -35,13 +36,18 @@ const editingKey = ref('work_minutes');
 const RING_RADIUS = 104;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
+// Enfoque en tonos cálidos; descanso corto en azules y descanso largo en verde
+// con amarillo, para que cada tipo de sesión se distinga de un vistazo.
 const PALETTES = {
     focus: { from: '#fef3c7', mid: '#fb923c', to: '#ef4444' },
     short: { from: '#e0f2fe', mid: '#38bdf8', to: '#0284c7' },
-    long: { from: '#ede9fe', mid: '#a78bfa', to: '#7c3aed' },
+    long: { from: '#fef9c3', mid: '#a3e635', to: '#16a34a' },
 };
 
 const palette = computed(() => PALETTES[state.sessionType] ?? PALETTES.focus);
+
+// Durante el descanso la tarjeta muestra una taza de café junto a la etiqueta.
+const isBreak = computed(() => state.sessionType !== 'focus');
 
 // El arco crece conforme avanza la sesión (0 % al inicio, 100 % al terminar).
 const ringStyle = computed(() => ({
@@ -210,7 +216,7 @@ onBeforeUnmount(() => {
         leave-from-class="opacity-100"
         leave-to-class="opacity-0"
     >
-        <div v-if="state.isModalOpen" class="fixed inset-0 z-40 bg-black/60 backdrop-blur-md" @click="toggleModal(false)"></div>
+        <div v-if="state.isModalOpen" class="fixed inset-0 z-[60] bg-black/60 backdrop-blur-md" @click="toggleModal(false)"></div>
     </transition>
 
     <transition
@@ -221,7 +227,7 @@ onBeforeUnmount(() => {
         leave-from-class="opacity-100 transform translate-y-0 sm:scale-100"
         leave-to-class="opacity-0 transform translate-y-4 sm:translate-y-0 sm:scale-95"
     >
-        <div v-if="state.isModalOpen" class="fixed inset-0 z-50 flex items-center justify-center p-4" @click.self="toggleModal(false)">
+        <div v-if="state.isModalOpen" class="fixed inset-0 z-[70] flex items-center justify-center p-4" @click.self="toggleModal(false)">
             <div class="relative w-full max-w-[372px] overflow-hidden rounded-[2.25rem] border border-white/[0.07] bg-[#0b0b0d] p-6 shadow-[0_45px_90px_-25px_rgba(0,0,0,0.95)]">
                 <!-- Resplandor suave del color de la sesión -->
                 <div class="pointer-events-none absolute -top-28 left-1/2 h-56 w-56 -translate-x-1/2 rounded-full opacity-20 blur-3xl" :style="{ backgroundColor: palette.to }"></div>
@@ -266,9 +272,28 @@ onBeforeUnmount(() => {
                                 ></span>
                             </div>
 
-                            <span class="mt-2.5 text-[0.62rem] font-semibold uppercase tracking-[0.28em] text-white/40">
-                                {{ sessionLabel }}
-                            </span>
+                            <div class="mt-2.5 flex items-center gap-1.5">
+                                <svg
+                                    v-if="isBreak"
+                                    class="h-3.5 w-3.5"
+                                    :style="{ color: palette.to }"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="1.8"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    aria-hidden="true"
+                                >
+                                    <path d="M8.5 3.25c.7.8.7 1.75 0 2.55M12 3.25c.7.8.7 1.75 0 2.55" />
+                                    <path d="M4.5 8.5h11v5.25a4.75 4.75 0 0 1-4.75 4.75h-1.5A4.75 4.75 0 0 1 4.5 13.75V8.5Z" />
+                                    <path d="M15.5 9.75h1.75a2.5 2.5 0 0 1 0 5H15.5" />
+                                    <path d="M4 21h11" />
+                                </svg>
+                                <span class="text-[0.62rem] font-semibold uppercase tracking-[0.28em] text-white/40">
+                                    {{ sessionLabel }}
+                                </span>
+                            </div>
                         </div>
                     </div>
 

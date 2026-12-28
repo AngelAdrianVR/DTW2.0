@@ -2,6 +2,7 @@
 import { ref, onMounted, computed, watch } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
 import ApplicationMark from '@/Components/ApplicationMark.vue';
+import NavIcon from '@/Components/MyComponents/NavIcon.vue';
 
 defineProps({
     navigation: Array,
@@ -228,18 +229,19 @@ onMounted(() => {
                         <button @click="isExpanded ? toggleGroup(item.name) : toggleCollapsedGroup(item.name, $event)"
                             @mouseenter="showTooltip(item.name, $event)" @mouseleave="hideTooltip"
                             @focusin="showTooltip(item.name, $event)" @focusout="hideTooltip"
-                            class="flex items-center justify-between w-full p-2 rounded-lg transition-colors duration-200"
+                            class="group flex items-center justify-between w-full p-2 rounded-lg transition-colors duration-200"
                             :class="{ 
                                 'bg-[#212121] text-[#d0d0d0] shadow-sm dark:bg-white dark:text-gray-600 dark:border dark:border-gray-200': isGroupActive(item), 
                                 'hover:bg-gray-100 dark:hover:bg-zinc-800 text-gray-600 dark:text-zinc-400': !isGroupActive(item) 
                             }">
                             <div class="flex items-center" :class="{'mx-auto': !isExpanded }">
-                                <div v-html="item.icon" class="size-6" 
+                                <div class="size-6 shrink-0 transition-transform duration-200 group-hover:scale-110" 
                                      :class="{
                                         'mx-auto': !isExpanded,
                                         'text-[#d0d0d0] dark:text-gray-600': isGroupActive(item),
                                         'text-gray-600 dark:text-zinc-400': !isGroupActive(item)
                                      }">
+                                    <NavIcon :name="item.icon" class="size-6" />
                                 </div>
                                 <span v-if="isExpanded" class="ml-4 font-medium">{{ item.name }}</span>
                             </div>
@@ -279,7 +281,7 @@ onMounted(() => {
                     </div>
 
                     <!-- Single Navigation Item -->
-                    <Link v-else :href="item.route ? route(item.route) : '#'" class="flex items-center p-2 rounded-lg transition-colors duration-200"
+                    <Link v-else :href="item.route ? route(item.route) : '#'" class="group flex items-center p-2 rounded-lg transition-colors duration-200"
                         @mouseenter="showTooltip(item.name, $event)" @mouseleave="hideTooltip"
                         @focusin="showTooltip(item.name, $event)" @focusout="hideTooltip"
                         :class="{ 
@@ -287,30 +289,19 @@ onMounted(() => {
                             'hover:bg-gray-100 dark:hover:bg-zinc-800 text-gray-600 dark:text-zinc-400': !item.active 
                         }">
                         <div class="flex items-center" :class="{'mx-auto': !isExpanded }">
-                            <div v-html="item.icon" class="size-6" 
+                            <div class="size-6 shrink-0 transition-transform duration-200 group-hover:scale-110" 
                                  :class="{
                                     'mx-auto': !isExpanded,
                                     'text-[#d0d0d0] dark:text-gray-600': item.active,
                                     'text-gray-600 dark:text-zinc-400': !item.active
                                  }">
+                                <NavIcon :name="item.icon" class="size-6" />
                             </div>
                             <span v-if="isExpanded" class="ml-4 font-medium">{{ item.name }}</span>
                         </div>
                     </Link>
                 </div>
             </template>
-            
-             <div class="px-4 mt-4">
-                <button @click="toggleModal(true)"
-                    @mouseenter="showTooltip('Pomodoro', $event)" @mouseleave="hideTooltip"
-                    @focusin="showTooltip('Pomodoro', $event)" @focusout="hideTooltip"
-                    class="flex items-center p-2 rounded-lg transition-colors duration-200 w-full hover:bg-gray-100 dark:hover:bg-zinc-800 text-gray-600 dark:text-zinc-400">
-                    <div class="size-6 text-gray-600 dark:text-zinc-400" :class="{'mx-auto': !isExpanded }">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                    </div>
-                    <span v-if="isExpanded" class="ml-4 font-medium">Pomodoro</span>
-                </button>
-            </div>
         </nav>
 
         <!-- Footer Actions -->
