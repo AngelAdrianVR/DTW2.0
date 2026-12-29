@@ -21,6 +21,18 @@ class WebContentController extends Controller
     {
         return [
             [
+                'value' => 'default',
+                'label' => 'Normal (sin festividad)',
+                'preview' => '/images/default-loader-preview.svg',
+                'description' => 'Portada neutra con el logotipo y la barra de carga. Úsala cuando no haya festividad activa.',
+            ],
+            [
+                'value' => 'halloween',
+                'label' => 'Halloween',
+                'preview' => null,
+                'description' => 'Escena de Halloween con calabazas y murciélagos.',
+            ],
+            [
                 'value' => 'day-of-the-dead',
                 'label' => 'Día de Muertos',
                 'preview' => '/images/day-of-the-dead-bg.svg',
@@ -39,10 +51,22 @@ class WebContentController extends Controller
                 'description' => 'Noche nevada con corona navideña, luces cálidas y nieve cayendo.',
             ],
             [
-                'value' => 'halloween',
-                'label' => 'Halloween',
-                'preview' => null,
-                'description' => 'Escena de Halloween con calabazas y murciélagos.',
+                'value' => 'new-year',
+                'label' => 'Año Nuevo',
+                'preview' => '/images/new-year-preview.svg',
+                'description' => 'Fuegos artificiales sobre la ciudad, chispas doradas y el año que entra.',
+            ],
+            [
+                'value' => 'reyes-magos',
+                'label' => 'Día de Reyes (6 de enero)',
+                'preview' => '/images/reyes-magos-preview.svg',
+                'description' => 'Noche del desierto con la estrella de Belén guiando a los tres reyes magos.',
+            ],
+            [
+                'value' => 'san-valentin',
+                'label' => 'San Valentín (14 de febrero)',
+                'preview' => '/images/san-valentin-preview.svg',
+                'description' => 'Corazones flotando, destellos rosados y un corazón gigante latiendo.',
             ],
         ];
     }
