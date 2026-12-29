@@ -19,10 +19,14 @@ class SiteSetting extends Model
 
     /** Temas disponibles para la pantalla de carga inicial. */
     public const SPLASH_THEMES = [
+        'default',
+        'halloween',
         'day-of-the-dead',
         'buen-fin',
         'christmas',
-        'halloween',
+        'new-year',
+        'reyes-magos',
+        'san-valentin',
     ];
 
     protected $primaryKey = 'key';
@@ -57,13 +61,14 @@ class SiteSetting extends Model
     }
 
     /**
-     * Portada de carga activa, con Día de Muertos como respaldo.
+     * Portada de carga activa, con la portada normal como respaldo para los
+     * días sin festividad.
      */
     public static function splashTheme(): string
     {
-        $theme = static::get(self::SPLASH_THEME_KEY, 'day-of-the-dead');
+        $theme = static::get(self::SPLASH_THEME_KEY, 'default');
 
-        return in_array($theme, self::SPLASH_THEMES, true) ? $theme : 'day-of-the-dead';
+        return in_array($theme, self::SPLASH_THEMES, true) ? $theme : 'default';
     }
 
     /**
