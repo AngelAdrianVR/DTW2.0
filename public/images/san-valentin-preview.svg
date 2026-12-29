@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Portada de San Valentín con un corazón-caja lleno de bombones">
+    <defs>
+        <radialGradient id="svBg" cx="50%" cy="108%" r="120%">
+            <stop offset="0" stop-color="#8a0d1c" />
+            <stop offset="36%" stop-color="#4d0410" />
+            <stop offset="72%" stop-color="#1c0107" />
+            <stop offset="100%" stop-color="#0b0003" />
+        </radialGradient>
+        <radialGradient id="svHalo" cx="50%" cy="50%" r="50%">
+            <stop offset="0" stop-color="#ff3e60" stop-opacity=".34" />
+            <stop offset="100%" stop-color="#ff3e60" stop-opacity="0" />
+        </radialGradient>
+        <linearGradient id="svShellP" x1="0" y1="0" x2="0.2" y2="1">
+            <stop offset="0" stop-color="#e8203f" />
+            <stop offset="52%" stop-color="#b80f2b" />
+            <stop offset="100%" stop-color="#7c0517" />
+        </linearGradient>
+        <linearGradient id="svRimP" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#ffe7b0" />
+            <stop offset="50%" stop-color="#e8b75c" />
+            <stop offset="100%" stop-color="#b47f24" />
+        </linearGradient>
+        <radialGradient id="svInnerP" cx="50%" cy="32%" r="74%">
+            <stop offset="0" stop-color="#900e24" />
+            <stop offset="100%" stop-color="#520310" />
+        </radialGradient>
+        <linearGradient id="svTitle" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#fff6f8" />
+            <stop offset="42%" stop-color="#ffd7e0" />
+            <stop offset="74%" stop-color="#ff9ab2" />
+            <stop offset="100%" stop-color="#f26286" />
+        </linearGradient>
+        <path id="svHeartP" d="M150 250 C60 190 20 150 20 96 C20 52 56 24 92 24 C120 24 140 40 150 62 C160 40 180 24 208 24 C244 24 280 52 280 96 C280 150 240 190 150 250 Z" />
+        <path id="svHeartSmall" d="M16 29 C7.4 22.6 1.6 17.8 1.6 11.4 C1.6 5.8 5.8 1.4 11 1.4 C13.4 1.4 15.2 2.6 16 4.8 C16.8 2.6 18.6 1.4 21 1.4 C26.2 1.4 30.4 5.8 30.4 11.4 C30.4 17.8 24.6 22.6 16 29 Z" />
+    </defs>
+
+    <rect width="1600" height="1000" fill="url(#svBg)" />
+    <circle cx="800" cy="450" r="540" fill="url(#svHalo)" />
+
+    <!-- Corazones flotando -->
+    <g>
+        <use href="#svHeartSmall" transform="translate(120 640) scale(2.6) rotate(-16 16 15)" fill="#ff4d6d" opacity=".42" />
+        <use href="#svHeartSmall" transform="translate(330 300) scale(1.5) rotate(12 16 15)" fill="#ffb3c1" opacity=".34" />
+        <use href="#svHeartSmall" transform="translate(240 880) scale(1.9) rotate(-8 16 15)" fill="#d90b32" opacity=".4" />
+        <use href="#svHeartSmall" transform="translate(1180 210) scale(1.4) rotate(18 16 15)" fill="#ffd6e2" opacity=".32" />
+        <use href="#svHeartSmall" transform="translate(1380 560) scale(2.4) rotate(10 16 15)" fill="#ff2d55" opacity=".4" />
+        <use href="#svHeartSmall" transform="translate(1300 860) scale(1.8) rotate(-12 16 15)" fill="#ff8098" opacity=".36" />
+        <use href="#svHeartSmall" transform="translate(520 140) scale(1.2) rotate(-22 16 15)" fill="#ffb3c1" opacity=".3" />
+        <use href="#svHeartSmall" transform="translate(1040 130) scale(1.1) rotate(16 16 15)" fill="#ff8098" opacity=".3" />
+    </g>
+
+    <!-- Destellos -->
+    <g fill="#fff0f6" opacity=".78">
+        <circle cx="300" cy="540" r="4" />
+        <circle cx="560" cy="700" r="3" />
+        <circle cx="1140" cy="420" r="4" />
+        <circle cx="1440" cy="280" r="3" />
+        <circle cx="460" cy="180" r="3.5" />
+        <circle cx="1260" cy="700" r="3.5" />
+    </g>
+
+    <!-- Corazón-caja con bombones -->
+    <g transform="translate(800 470) scale(1.95) translate(-150 -150)">
+        <use href="#svHeartP" fill="url(#svShellP)" />
+        <use href="#svHeartP" transform="translate(150 150) scale(0.8) translate(-150 -150)" fill="url(#svInnerP)" />
+        <use href="#svHeartP" fill="none" stroke="url(#svRimP)" stroke-width="7" stroke-linejoin="round" />
+
+        <g>
+            <circle cx="104" cy="88" r="19" fill="#4a2214" />
+            <circle cx="104" cy="88" r="8.4" fill="#6b3a22" />
+            <circle cx="150" cy="88" r="20" fill="#f1ddc0" />
+            <circle cx="150" cy="88" r="8.8" fill="#cfae82" />
+            <circle cx="196" cy="88" r="19" fill="#8d5027" />
+            <circle cx="196" cy="88" r="8.4" fill="#b06f37" />
+            <circle cx="80" cy="132" r="18" fill="#d9a441" />
+            <circle cx="80" cy="132" r="7.9" fill="#f0c877" />
+            <circle cx="124" cy="132" r="19" fill="#a3122c" />
+            <circle cx="124" cy="132" r="8.4" fill="#c93a56" />
+            <circle cx="168" cy="132" r="19" fill="#4a2214" />
+            <circle cx="168" cy="132" r="8.4" fill="#6b3a22" />
+            <circle cx="210" cy="130" r="18" fill="#f1ddc0" />
+            <circle cx="210" cy="130" r="7.9" fill="#cfae82" />
+            <circle cx="100" cy="176" r="18" fill="#8d5027" />
+            <circle cx="100" cy="176" r="7.9" fill="#b06f37" />
+            <circle cx="144" cy="174" r="19" fill="#d9a441" />
+            <circle cx="144" cy="174" r="8.4" fill="#f0c877" />
+            <circle cx="188" cy="176" r="18" fill="#a3122c" />
+            <circle cx="188" cy="176" r="7.9" fill="#c93a56" />
+            <circle cx="150" cy="212" r="17" fill="#4a2214" />
+            <circle cx="150" cy="212" r="7.5" fill="#6b3a22" />
+        </g>
+    </g>
+
+    <!-- Felicitación -->
+    <text x="800" y="150" text-anchor="middle" font-family="Manrope, Inter, system-ui, sans-serif" font-size="32" font-weight="600" letter-spacing="14" fill="#ffc2cf">14 DE FEBRERO</text>
+    <text x="800" y="860" text-anchor="middle" font-family="Manrope, Inter, system-ui, sans-serif" font-size="86" font-weight="800" letter-spacing="2" fill="url(#svTitle)">FELIZ SAN VALENTÍN</text>
+</svg>
+

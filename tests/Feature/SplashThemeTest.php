@@ -16,17 +16,17 @@ class SplashThemeTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_the_splash_uses_day_of_the_dead_by_default(): void
+    public function test_the_splash_uses_the_default_theme_by_default(): void
     {
         $this->get('/')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('LandingPage/Splash')
-                ->where('theme', 'day-of-the-dead')
+                ->where('theme', 'default')
             );
     }
 
-    public function test_the_admin_can_switch_to_buen_fin_and_back_to_day_of_the_dead(): void
+    public function test_the_admin_can_switch_to_buen_fin_and_back_to_the_default_theme(): void
     {
         $admin = User::factory()->create();
 
@@ -41,12 +41,28 @@ class SplashThemeTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where('theme', 'buen-fin'));
 
-        // Día de Muertos sigue disponible para reactivarlo cuando se quiera.
+        // La portada normal sigue disponible para cuando no hay festividad.
         $this->actingAs($admin)
-            ->put('/admin/splash-theme', ['theme' => 'day-of-the-dead'])
+            ->put('/admin/splash-theme', ['theme' => 'default'])
             ->assertRedirect();
 
-        $this->assertSame('day-of-the-dead', SiteSetting::splashTheme());
+        $this->assertSame('default', SiteSetting::splashTheme());
+    }
+
+    public function test_the_admin_can_activate_the_new_year_splash(): void
+    {
+        $admin = User::factory()->create();
+
+        $this->actingAs($admin)
+            ->put('/admin/splash-theme', ['theme' => 'new-year'])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame('new-year', SiteSetting::splashTheme());
+
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('theme', 'new-year'));
     }
 
     public function test_the_admin_panel_exposes_the_available_splash_themes(): void
@@ -56,12 +72,49 @@ class SplashThemeTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('WebContent/Index')
-                ->where('splashTheme', 'day-of-the-dead')
-                ->has('splashThemes', 4)
-                ->where('splashThemes.0.value', 'day-of-the-dead')
-                ->where('splashThemes.1.value', 'buen-fin')
-                ->where('splashThemes.2.value', 'christmas')
+                ->where('splashTheme', 'default')
+                ->has('splashThemes', 8)
+                ->where('splashThemes.0.value', 'default')
+                ->where('splashThemes.1.value', 'halloween')
+                ->where('splashThemes.2.value', 'day-of-the-dead')
+                ->where('splashThemes.3.value', 'buen-fin')
+                ->where('splashThemes.4.value', 'christmas')
+                ->where('splashThemes.5.value', 'new-year')
+                ->where('splashThemes.6.value', 'reyes-magos')
+                ->where('splashThemes.7.value', 'san-valentin')
             );
+    }
+
+    public function test_the_admin_can_activate_the_three_kings_splash(): void
+    {
+        $admin = User::factory()->create();
+
+        $this->actingAs($admin)
+            ->put('/admin/splash-theme', ['theme' => 'reyes-magos'])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame('reyes-magos', SiteSetting::splashTheme());
+
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('theme', 'reyes-magos'));
+    }
+
+    public function test_the_admin_can_activate_the_valentines_splash(): void
+    {
+        $admin = User::factory()->create();
+
+        $this->actingAs($admin)
+            ->put('/admin/splash-theme', ['theme' => 'san-valentin'])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame('san-valentin', SiteSetting::splashTheme());
+
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('theme', 'san-valentin'));
     }
 
     public function test_the_admin_can_activate_the_christmas_splash(): void
